@@ -1,4 +1,4 @@
-import { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/types.ts";
+import type { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/types.ts";
 
 /**
  * JSON lexer for scanning whitespace and primitive tokens in UTF-8 byte arrays.

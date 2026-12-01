@@ -1,4 +1,4 @@
-import { JSONReferenceValue } from "#src/common/types.ts";
+import type { JSONReferenceValue } from "#src/common/types.ts";
 
 /**
  * JSON grammar pushdown automaton.
