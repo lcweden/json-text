@@ -6,7 +6,9 @@ import type { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/ty
  * @see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}
  */
 class Lexer {
-  /** Relative byte offset from the string start for resuming string scanning. */
+  /**
+   * Relative byte offset from the string start for resuming string scanning.
+   */
   #checkpoint: number;
 
   /**
@@ -252,7 +254,7 @@ class Lexer {
    */
   consumeNumber( bytes: Uint8Array, offset: number ): number {
     if ( offset >= bytes.length ) {
-      return 0;
+      return -1;
     }
 
     let index = offset;
@@ -383,14 +385,14 @@ class Lexer {
     }
 
     if ( this.#checkpoint === 0 ) {
-      const consumed = this.#consumeStringFast( bytes, offset );
+      const consumed = this.consumeStringFast( bytes, offset );
 
       if ( consumed !== 0 ) {
         return consumed;
       }
     }
 
-    const consumed = this.#consumeStringResumable( bytes, offset );
+    const consumed = this.consumeStringResumable( bytes, offset );
 
     if ( consumed !== 0 ) {
       this.#checkpoint = 0;
@@ -400,20 +402,13 @@ class Lexer {
   }
 
   /**
-   * Reset the lexer state, clearing any stored checkpoint.
-   */
-  reset(): void {
-    this.#checkpoint = 0;
-  }
-
-  /**
-   * Try to consume a string value with a fast path that does not handle escape sequences.
+   * Try to consume a string value with a fast path that handles unescaped printable ASCII.
    *
    * @param bytes The JSON input byte array.
    * @param offset The starting position in the byte array.
-   * @returns The number of bytes consumed, or `0` if incomplete or invalid.
+   * @returns The number of bytes consumed, `0` to fall back to the resumable path, or `-1` if invalid.
    */
-  #consumeStringFast( bytes: Uint8Array, offset: number ): number {
+  consumeStringFast( bytes: Uint8Array, offset: number ): number {
     for ( let index = offset + 1; index < bytes.length; index++ ) {
       const byte = bytes[index];
 
@@ -421,14 +416,18 @@ class Lexer {
         return index - offset + 1;
       }
 
-      if (
-        byte < 0x20 /* [space] */ ||
-        byte >= 0x7F /* [delete] */ ||
-        byte === 0x5C /* \ */
-      ) {
+      if ( byte < 0x20 /* [space] */ ) {
+        return -1;
+      }
+
+      if ( byte >= 0x7F /* [delete] */ || byte === 0x5C /* \ */ ) {
+        this.#checkpoint = index - offset;
+
         return 0;
       }
     }
+
+    this.#checkpoint = bytes.length - offset;
 
     return 0;
   }
@@ -440,7 +439,7 @@ class Lexer {
    * @param offset The starting position in the byte array.
    * @returns The number of bytes consumed, `0` if the input is incomplete, or `-1` if invalid.
    */
-  #consumeStringResumable( bytes: Uint8Array, offset: number ): number {
+  consumeStringResumable( bytes: Uint8Array, offset: number ): number {
     const start = this.#checkpoint;
     let index = start > 0 ? offset + start : offset + 1;
 
@@ -463,11 +462,9 @@ class Lexer {
         const next = bytes[index + 1];
 
         if ( next === 0x75 /* u */ ) {
-          if ( index + 5 >= bytes.length ) {
-            return ( this.#checkpoint = index - offset, 0 );
-          }
+          const limit = Math.min( 5, bytes.length - 1 - index );
 
-          for ( let step = 2; step <= 5; step++ ) {
+          for ( let step = 2; step <= limit; step++ ) {
             const hex = bytes[index + step];
 
             if (
@@ -479,6 +476,10 @@ class Lexer {
             ) {
               return -1;
             }
+          }
+
+          if ( limit < 5 ) {
+            return ( this.#checkpoint = index - offset, 0 );
           }
 
           index += 5;
@@ -506,6 +507,13 @@ class Lexer {
     }
 
     return ( this.#checkpoint = bytes.length - offset, 0 );
+  }
+
+  /**
+   * Reset the lexer state, clearing any stored checkpoint.
+   */
+  reset(): void {
+    this.#checkpoint = 0;
   }
 }
 

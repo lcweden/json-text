@@ -1,65 +1,63 @@
-import Stitcher from "#src/modules/stitcher.ts";
-import Lexer from "#src/modules/lexer.ts";
+import type { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/types.ts";
 import Grammar from "#src/modules/grammar.ts";
+import Lexer from "#src/modules/lexer.ts";
+import Stitcher from "#src/modules/stitcher.ts";
 import Tracker from "#src/modules/tracker.ts";
-import { decode, validate } from "#src/utils/text.ts";
-import { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/types.ts";
 
 /**
  * Configuration options for {@link JSONTextReader}.
  */
 type JSONTextReaderOptions = {
   /**
-   * Whether to allow duplicate property names within the same JSON object.
-   *
-   * @default false
-   */
-  allowDuplicateNames?: boolean;
-
-  /**
-   * Whether to allow invalid UTF-8 byte sequences in JSON strings.
-   *
-   * @default false
-   */
-  allowInvalidUTF8?: boolean;
-  
-  /**
    * The maximum allowed nesting depth of JSON arrays and objects.
    *
    * @default 10000
    */
   maxDepth?: number;
-};
 
-/**
- * Default configuration options for {@link JSONTextReader}.
- */
-const DEFAULT_OPTIONS: Required<JSONTextReaderOptions> = {
-  allowDuplicateNames: false,
-  allowInvalidUTF8: false,
-  maxDepth: 10000,
+  /**
+   * Whether to require unique property names within the same JSON object.
+   *
+   * @default true
+   */
+  uniqueNames?: boolean;
+
+  /**
+   * Whether to validate UTF-8 byte sequences in JSON strings.
+   *
+   * @default true
+   */
+  validateUTF8?: boolean;
 };
 
 /**
  * Streaming-capable JSON text reader operating directly on UTF-8 byte arrays.
  *
  * @see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}
+ * @example
+ * ```ts
+ * const reader = new JSONTextReader();
+ * const encoder = new TextEncoder();
+ * const decoder = new TextDecoder();
+ *
+ * reader.push( encoder.encode( '{"a":[1,true]}' ) );
+ * reader.close();
+ *
+ * for ( const token of reader ) {
+ *   console.log( decoder.decode( token ) );
+ * }
+ * ```
  */
 class JSONTextReader {
-  /**
-   * Whether duplicate property names are allowed in objects.
-   */
-  #allowDuplicateNames: boolean;
-
-  /**
-   * Whether invalid UTF-8 sequences are allowed in strings.
-   */
-  #allowInvalidUTF8: boolean;
-
   /**
    * Starting position of an in-progress `readValue()` operation, or `-1` if inactive.
    */
   #anchor: number;
+
+  /**
+   * Whether the input stream has been marked as closed.
+   */
+  #closed: boolean;
 
   /**
    * Total number of bytes discarded from previous chunks.
@@ -67,9 +65,9 @@ class JSONTextReader {
   #consumed: number;
 
   /**
-   * Whether the input stream has been marked as closed.
+   * UTF-8 text decoder for decoding property names and validating string bytes.
    */
-  #closed: boolean;
+  #decoder: TextDecoder;
 
   /**
    * The JSON grammar pushdown automaton.
@@ -80,11 +78,6 @@ class JSONTextReader {
    * The JSON token lexer.
    */
   #lexer: Lexer;
-
-  /**
-   * The maximum allowed container nesting depth.
-   */
-  #maxDepth: number;
 
   /**
    * The current read cursor within the active byte view.
@@ -102,65 +95,44 @@ class JSONTextReader {
   #target: number;
 
   /**
-   * The object property name and duplicate-key scope tracker.
+   * The object property name duplicate-name scope tracker.
    */
   #tracker: Tracker;
 
   /**
    * Initialize a new instance of the JSONTextReader class.
    *
-   * @param chunk Optional initial JSON byte chunk.
    * @param options Optional reader configuration options.
-   * @throws {TypeError} If any option has an invalid type.
+   * @throws {TypeError} If `options` is not an object or any option has an invalid type.
    * @throws {RangeError} If `maxDepth` is not a non-negative integer.
    */
-  constructor( chunk?: Uint8Array, options?: JSONTextReaderOptions ) {
-    this.#allowDuplicateNames = DEFAULT_OPTIONS.allowDuplicateNames;
-    this.#allowInvalidUTF8 = DEFAULT_OPTIONS.allowInvalidUTF8;
+  constructor( options?: JSONTextReaderOptions ) {
+    let fatal = true;
+
+    if ( options !== undefined ) {
+      if ( typeof options !== "object" || options === null ) {
+        throw new TypeError( "options must be an object" );
+      }
+
+      if ( options.validateUTF8 !== undefined ) {
+        if ( typeof options.validateUTF8 !== "boolean" ) {
+          throw new TypeError( "validateUTF8 must be a boolean" );
+        }
+
+        fatal = options.validateUTF8;
+      }
+    }
+
     this.#anchor = -1;
-    this.#consumed = 0;
     this.#closed = false;
-    this.#grammar = new Grammar();
+    this.#consumed = 0;
+    this.#decoder = new TextDecoder( "utf-8", { fatal } );
+    this.#grammar = new Grammar( options );
     this.#lexer = new Lexer();
-    this.#maxDepth = DEFAULT_OPTIONS.maxDepth;
     this.#position = 0;
     this.#stitcher = new Stitcher();
     this.#target = -1;
-    this.#tracker = new Tracker();
-
-    if ( chunk ) {
-      this.#stitcher.stitch( chunk, this.#position );
-    }
-
-    if ( options ) {
-      if ( options.allowDuplicateNames !== undefined ) {
-        if ( typeof options.allowDuplicateNames !== "boolean" ) {
-          throw new TypeError( "allowDuplicateNames must be a boolean" );
-        }
-
-        this.#allowDuplicateNames = options.allowDuplicateNames;
-      }
-
-      if ( options.allowInvalidUTF8 !== undefined ) {
-        if ( typeof options.allowInvalidUTF8 !== "boolean" ) {
-          throw new TypeError( "allowInvalidUTF8 must be a boolean" );
-        }
-
-        this.#allowInvalidUTF8 = options.allowInvalidUTF8;
-      }
-
-      if ( options.maxDepth !== undefined ) {
-        if ( typeof options.maxDepth !== "number" ) {
-          throw new TypeError( "maxDepth must be a number" );
-        }
-
-        if ( !Number.isInteger( options.maxDepth ) || options.maxDepth < 0 ) {
-          throw new RangeError( "Invalid maxDepth: must be a non-negative integer" );
-        }
-
-        this.#maxDepth = options.maxDepth;
-      }
-    }
+    this.#tracker = new Tracker( options );
   }
 
   /**
@@ -212,23 +184,21 @@ class JSONTextReader {
    * @returns The next token kind, or `undefined` if more input is needed or parsing is complete.
    * @throws {SyntaxError} If the input ends unexpectedly, contains trailing data, or starts with an invalid byte.
    */
-  peekKind(): JSONPrimitiveValue | JSONStructuralCharacter | undefined {
+  peekKind(): JSONStructuralCharacter | JSONPrimitiveValue | undefined {
     const view = this.#stitcher.bytes;
     const position = Lexer.skipWhitespace( view, this.#position );
 
     this.#position = position;
 
     if ( position >= view.length ) {
-      if ( this.#closed && !this.#grammar.done ) {
-        throw new SyntaxError( "Unexpected end of data" );
+      if ( this.#closed ) {
+        this.#grammar.assertDone();
       }
 
       return undefined;
     }
 
-    if ( this.#grammar.done ) {
-      throw new SyntaxError( "Unexpected non-whitespace character after JSON data" );
-    }
+    this.#grammar.assertNotDone();
 
     const kind = Lexer.getTokenKind( view[position] );
 
@@ -263,21 +233,6 @@ class JSONTextReader {
   }
 
   /**
-   * Reset the reader state to its initial configuration for reuse.
-   */
-  reset(): void {
-    this.#anchor = -1;
-    this.#consumed = 0;
-    this.#closed = false;
-    this.#grammar.reset();
-    this.#lexer.reset();
-    this.#position = 0;
-    this.#stitcher.reset();
-    this.#target = -1;
-    this.#tracker.reset();
-  }
-
-  /**
    * Consume and return the raw UTF-8 bytes of the next JSON token.
    *
    * Name separators (`:`) and value separators (`,`) are first-class tokens
@@ -285,9 +240,9 @@ class JSONTextReader {
    * or {@link skipValue}.
    *
    * @returns A `Uint8Array` view of the token, or `undefined` if more input is needed or parsing is complete.
-   * @throws {SyntaxError} If invalid JSON syntax, duplicate keys, or unexpected EOF is encountered.
+   * @throws {SyntaxError} If invalid JSON syntax, duplicate names, or unexpected EOF is encountered.
    * @throws {RangeError} If the maximum nesting depth is exceeded.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `allowInvalidUTF8` is `false`.
+   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
    */
   readToken(): Uint8Array | undefined {
     const view = this.#stitcher.bytes;
@@ -295,12 +250,14 @@ class JSONTextReader {
     this.#position = Lexer.skipWhitespace( view, this.#position );
 
     if ( this.#position >= view.length ) {
-      if ( this.#closed && !this.#grammar.done ) {
-        throw new SyntaxError( "Unexpected end of data" );
+      if ( this.#closed ) {
+        this.#grammar.assertDone();
       }
 
       return undefined;
     }
+
+    this.#grammar.assertNotDone();
 
     const byte = view[this.#position];
 
@@ -308,61 +265,52 @@ class JSONTextReader {
       case 0x5B /* [ */: {
         this.#grammar.stepBeginArray();
 
-        if ( this.#grammar.depth > this.#maxDepth ) {
-          throw new RangeError( "Maximum nesting depth exceeded" );
-        }
-
-        const begin = this.#position;
+        const start = this.#position;
         const end = ++this.#position;
 
-        return view.subarray( begin, end );
+        return view.subarray( start, end );
       }
       case 0x5D /* ] */: {
         this.#grammar.stepEndArray();
 
-        const begin = this.#position;
+        const start = this.#position;
         const end = ++this.#position;
 
-        return view.subarray( begin, end );
+        return view.subarray( start, end );
       }
       case 0x7B /* { */: {
         this.#grammar.stepBeginObject();
-
-        if ( this.#grammar.depth > this.#maxDepth ) {
-          throw new RangeError( "Maximum nesting depth exceeded" );
-        }
-
         this.#tracker.push();
 
-        const begin = this.#position;
+        const start = this.#position;
         const end = ++this.#position;
 
-        return view.subarray( begin, end );
+        return view.subarray( start, end );
       }
       case 0x7D /* } */: {
         this.#grammar.stepEndObject();
         this.#tracker.pop();
 
-        const begin = this.#position;
+        const start = this.#position;
         const end = ++this.#position;
 
-        return view.subarray( begin, end );
+        return view.subarray( start, end );
       }
       case 0x3A /* : */: {
         this.#grammar.stepNameSeparator();
 
-        const begin = this.#position;
+        const start = this.#position;
         const end = ++this.#position;
 
-        return view.subarray( begin, end );
+        return view.subarray( start, end );
       }
       case 0x2C /* , */: {
         this.#grammar.stepValueSeparator();
 
-        const begin = this.#position;
+        const start = this.#position;
         const end = ++this.#position;
 
-        return view.subarray( begin, end );
+        return view.subarray( start, end );
       }
       case 0x22 /* " */: {
         const consumed = this.#lexer.consumeString( view, this.#position );
@@ -380,19 +328,18 @@ class JSONTextReader {
         }
 
         const bytes = view.subarray( this.#position, this.#position + consumed );
-        if ( this.#grammar.type === "object" && this.#grammar.step === 1 ) {
-          const decoded = decode( bytes, !this.#allowInvalidUTF8 );
+
+        if ( this.#grammar.expectsName() ) {
+          const decoded = this.#decoder.decode( bytes );
           const name = JSON.parse( decoded );
-          const unique = this.#tracker.add( name, !this.#allowDuplicateNames );
 
-          if ( !unique ) {
-            throw new SyntaxError( `Duplicate object name ${name}` );
-          }
-
+          this.#tracker.add( name );
           this.#grammar.stepName();
         } else {
-          if ( !this.#allowInvalidUTF8 ) {
-            validate( bytes );
+          this.#grammar.assertCanBeginValue();
+
+          if ( this.#decoder.fatal ) {
+            this.#decoder.decode( bytes );
           }
 
           this.#grammar.stepValue();
@@ -515,12 +462,12 @@ class JSONTextReader {
   }
 
   /**
-   * Consume and return the raw UTF-8 bytes of the next complete JSON value
+   * Consume and return the raw UTF-8 bytes of the next complete JSON value.
    *
    * @returns A `Uint8Array` view of the complete value, or `undefined` if more input is needed.
    * @throws {SyntaxError} If a value is not expected at the current position or contains invalid JSON.
    * @throws {RangeError} If the maximum nesting depth is exceeded.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `allowInvalidUTF8` is `false`.
+   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
    */
   readValue(): Uint8Array | undefined {
     if ( this.#anchor < 0 ) {
@@ -531,15 +478,36 @@ class JSONTextReader {
       this.#anchor = this.#position;
     }
 
-    if ( !this.skipValue() ) {
-      return undefined;
+    try {
+      if ( !this.skipValue() ) {
+        return undefined;
+      }
+    } catch ( error ) {
+      this.#anchor = -1;
+
+      throw error;
     }
 
-    const begin = this.#anchor;
+    const start = this.#anchor;
 
     this.#anchor = -1;
 
-    return this.#stitcher.bytes.subarray( begin, this.#position );
+    return this.#stitcher.bytes.subarray( start, this.#position );
+  }
+
+  /**
+   * Reset the reader state to its initial configuration for reuse.
+   */
+  reset(): void {
+    this.#anchor = -1;
+    this.#closed = false;
+    this.#consumed = 0;
+    this.#grammar.reset();
+    this.#lexer.reset();
+    this.#position = 0;
+    this.#stitcher.reset();
+    this.#target = -1;
+    this.#tracker.reset();
   }
 
   /**
@@ -548,7 +516,7 @@ class JSONTextReader {
    * @returns `true` if the complete value was skipped, or `false` if more input is needed.
    * @throws {SyntaxError} If a value is not expected at the current position or contains invalid JSON.
    * @throws {RangeError} If the maximum nesting depth is exceeded.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `allowInvalidUTF8` is `false`.
+   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
    */
   skipValue(): boolean {
     if ( this.#target < 0 ) {
@@ -558,13 +526,7 @@ class JSONTextReader {
         return false;
       }
 
-      if (
-        this.#grammar.type === "object" &&
-        this.#grammar.step === 1 &&
-        kind === "string"
-      ) {
-        this.#grammar.stepValue();
-      }
+      this.#grammar.assertCanBeginValue();
 
       if (
         kind === "end-array" ||
@@ -572,8 +534,6 @@ class JSONTextReader {
         kind === "name-separator" ||
         kind === "value-separator"
       ) {
-        this.#grammar.stepValue();
-
         throw new SyntaxError( "Unexpected character" );
       }
 
@@ -590,10 +550,16 @@ class JSONTextReader {
       this.#target = depth;
     }
 
-    while ( this.#grammar.depth > this.#target ) {
-      if ( !this.readToken() ) {
-        return false;
+    try {
+      while ( this.#grammar.depth > this.#target ) {
+        if ( !this.readToken() ) {
+          return false;
+        }
       }
+    } catch ( error ) {
+      this.#target = -1;
+
+      throw error;
     }
 
     this.#target = -1;
@@ -603,6 +569,8 @@ class JSONTextReader {
 
   /**
    * Iterate over all remaining tokens currently available in the reader.
+   *
+   * @returns An iterator yielding raw UTF-8 `Uint8Array` token views.
    */
   *[Symbol.iterator](): Iterator<Uint8Array> {
     let token: Uint8Array | undefined;

@@ -49,7 +49,6 @@ class Stitcher {
     }
 
     const retained = this.#bytes.length - consumed;
-    const required = retained + chunk.length;
 
     if ( retained === 0 ) {
       this.#bytes = chunk;
@@ -57,6 +56,20 @@ class Stitcher {
 
       return;
     }
+
+    if ( chunk.length === 0 ) {
+      if ( consumed === 0 ) {
+        return;
+      }
+
+      if ( !this.#owned ) {
+        this.#bytes = this.#bytes.subarray( consumed );
+
+        return;
+      }
+    }
+
+    const required = retained + chunk.length;
 
     if ( this.#owned && required <= this.#bytes.buffer.byteLength ) {
       const current = new Uint8Array( this.#bytes.buffer );

@@ -1,4 +1,16 @@
-import type { JSONReferenceValue } from "#src/common/types.ts";
+import type { JSONStructuredValue } from "#src/common/types.ts";
+
+/**
+ * Configuration options for {@link Grammar}.
+ */
+type GrammarOptions = {
+  /**
+   * The maximum allowed nesting depth of JSON arrays and objects.
+   *
+   * @default 10000
+   */
+  maxDepth?: number;
+};
 
 /**
  * JSON grammar pushdown automaton.
@@ -7,14 +19,14 @@ import type { JSONReferenceValue } from "#src/common/types.ts";
  */
 class Grammar {
   /**
-   * The current state counter, 0: top-level, positive: array, negative: object.
-   */
-  #current: number;
-
-  /**
    * Whether the top-level JSON value is complete.
    */
   #done: boolean;
+
+  /**
+   * The maximum allowed container nesting depth.
+   */
+  #maxDepth: number;
 
   /**
    * The stack of previous state counters.
@@ -22,12 +34,57 @@ class Grammar {
   #stack: number[];
 
   /**
-   * Initialize a new instance of the Grammar class.
+   * The current state counter, 0: top-level, positive: array, negative: object.
    */
-  constructor() {
-    this.#current = 0;
+  #state: number;
+
+  /**
+   * Initialize a new instance of the Grammar class.
+   *
+   * @param options Optional grammar configuration options.
+   * @throws {TypeError} If `options` is not an object or `maxDepth` is not a number.
+   * @throws {RangeError} If `maxDepth` is not a non-negative integer.
+   */
+  constructor( options?: GrammarOptions ) {
+    let maxDepth = 10000;
+
+    if ( options !== undefined ) {
+      if ( typeof options !== "object" || options === null ) {
+        throw new TypeError( "options must be an object" );
+      }
+
+      if ( options.maxDepth !== undefined ) {
+        if ( typeof options.maxDepth !== "number" ) {
+          throw new TypeError( "maxDepth must be a number" );
+        }
+
+        if ( !Number.isInteger( options.maxDepth ) || options.maxDepth < 0 ) {
+          throw new RangeError( "Invalid maxDepth: must be a non-negative integer" );
+        }
+
+        maxDepth = options.maxDepth;
+      }
+    }
+
     this.#done = false;
+    this.#maxDepth = maxDepth;
     this.#stack = [];
+    this.#state = 0;
+  }
+
+  /**
+   * Get the current container context (`"array"` or `"object"`), or `undefined` at top-level.
+   */
+  get context(): JSONStructuredValue | undefined {
+    if ( this.#state > 0 ) {
+      return "array";
+    }
+
+    if ( this.#state < 0 ) {
+      return "object";
+    }
+
+    return undefined;
   }
 
   /**
@@ -45,57 +102,72 @@ class Grammar {
   }
 
   /**
-   * Get the current index within the current array, or `-1` if not in an array.
+   * Assert that a JSON value can begin in the current grammar state without mutating state.
+   *
+   * @throws {SyntaxError} If a value is not expected in the current grammar state.
    */
-  get index(): number {
-    return this.#current > 0 ? this.#current - 1 >> 1 : -1;
+  assertCanBeginValue(): void {
+    this.assertNotDone();
+
+    if ( this.#state > 0 ) {
+      if ( ( this.#state - 1 & 1 ) !== 0 ) {
+        throw new SyntaxError( "Expected ',' or ']' after array element" );
+      }
+    } else if ( this.#state < 0 ) {
+      if ( ~this.#state === 0 ) {
+        throw new SyntaxError( "Expected property name or '}'" );
+      }
+
+      if ( ( ~this.#state & 3 ) === 0 ) {
+        throw new SyntaxError( "Expected double-quoted property name" );
+      }
+
+      if ( ( ~this.#state & 3 ) === 1 ) {
+        throw new SyntaxError( "Expected ':' after property name in object" );
+      }
+
+      if ( ( ~this.#state & 3 ) === 3 ) {
+        throw new SyntaxError( "Expected ',' or '}' after property value in object" );
+      }
+    }
   }
 
   /**
-   * Get the current container micro-step, or `undefined` at top-level.
+   * Assert that the top-level JSON value is complete.
    *
-   * Array context:
-   * - `1`: Expecting array element (or `]` if empty)
-   * - `2`: Expecting `,` or `]`
-   *
-   * Object context:
-   * - `1`: Expecting property name (or `}` if empty)
-   * - `2`: Expecting `:` after property name
-   * - `3`: Expecting property value
-   * - `4`: Expecting `,` or `}`
+   * @throws {SyntaxError} If the JSON text is incomplete.
    */
-  get step(): 1 | 2 | 3 | 4 | undefined {
-    if ( this.#current > 0 ) {
-      return ( ( this.#current - 1 & 1 ) + 1 ) as 1 | 2;
+  assertDone(): void {
+    if ( !this.#done ) {
+      throw new SyntaxError( "Unexpected end of data" );
     }
-
-    if ( this.#current < 0 ) {
-      return ( ( ~this.#current & 3 ) + 1 ) as 1 | 2 | 3 | 4;
-    }
-
-    return undefined;
   }
 
   /**
-   * Get the type of the current contained `"array"` or `"object"`, or `undefined` at top-level.
+   * Assert that the top-level JSON value has not yet completed.
+   *
+   * @throws {SyntaxError} If the top-level JSON value is already complete.
    */
-  get type(): JSONReferenceValue | undefined {
-    if ( this.#current > 0 ) {
-      return "array";
+  assertNotDone(): void {
+    if ( this.#done ) {
+      throw new SyntaxError( "Unexpected non-whitespace character after JSON data" );
     }
+  }
 
-    if ( this.#current < 0 ) {
-      return "object";
-    }
-
-    return undefined;
+  /**
+   * Return whether the grammar is currently expecting an object property name.
+   *
+   * @returns `true` if an object property name is expected next, or `false` otherwise.
+   */
+  expectsName(): boolean {
+    return this.#state < 0 && ( ~this.#state & 3 ) === 0;
   }
 
   /**
    * Reset the grammar state to its initial top-level configuration.
    */
   reset(): void {
-    this.#current = 0;
+    this.#state = 0;
     this.#stack.length = 0;
     this.#done = false;
   }
@@ -104,72 +176,34 @@ class Grammar {
    * Advance the grammar state for an opening array bracket (`[`).
    *
    * @throws {SyntaxError} If an array cannot begin in the current grammar state.
+   * @throws {RangeError} If the maximum nesting depth is exceeded.
    */
   stepBeginArray(): void {
-    if ( this.#current === 0 && this.#done ) {
-      throw new SyntaxError( "Unexpected non-whitespace character after JSON data" );
+    this.assertCanBeginValue();
+
+    if ( this.#stack.length >= this.#maxDepth ) {
+      throw new RangeError( "Maximum nesting depth exceeded" );
     }
 
-    if ( this.#current > 0 ) {
-      if ( ( this.#current - 1 & 1 ) !== 0 ) {
-        throw new SyntaxError( "Expected ',' or ']' after array element" );
-      }
-    } else if ( this.#current < 0 ) {
-      if ( ~this.#current === 0 ) {
-        throw new SyntaxError( "Expected property name or '}'" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 0 ) {
-        throw new SyntaxError( "Expected double-quoted property name" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 1 ) {
-        throw new SyntaxError( "Expected ':' after property name in object" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 3 ) {
-        throw new SyntaxError( "Expected ',' or '}' after property value in object" );
-      }
-    }
-
-    this.#stack.push( this.#current );
-    this.#current = 1;
+    this.#stack.push( this.#state );
+    this.#state = 1;
   }
 
   /**
    * Advance the grammar state for an opening object brace (`{`).
    *
    * @throws {SyntaxError} If an object cannot begin in the current grammar state.
+   * @throws {RangeError} If the maximum nesting depth is exceeded.
    */
   stepBeginObject(): void {
-    if ( this.#current === 0 && this.#done ) {
-      throw new SyntaxError( "Unexpected non-whitespace character after JSON data" );
+    this.assertCanBeginValue();
+
+    if ( this.#stack.length >= this.#maxDepth ) {
+      throw new RangeError( "Maximum nesting depth exceeded" );
     }
 
-    if ( this.#current > 0 ) {
-      if ( ( this.#current - 1 & 1 ) !== 0 ) {
-        throw new SyntaxError( "Expected ',' or ']' after array element" );
-      }
-    } else if ( this.#current < 0 ) {
-      if ( ~this.#current === 0 ) {
-        throw new SyntaxError( "Expected property name or '}'" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 0 ) {
-        throw new SyntaxError( "Expected double-quoted property name" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 1 ) {
-        throw new SyntaxError( "Expected ':' after property name in object" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 3 ) {
-        throw new SyntaxError( "Expected ',' or '}' after property value in object" );
-      }
-    }
-
-    this.#stack.push( this.#current );
-    this.#current = -1;
+    this.#stack.push( this.#state );
+    this.#state = -1;
   }
 
   /**
@@ -178,22 +212,24 @@ class Grammar {
    * @throws {SyntaxError} If the current container is not an array or a value is expected after a comma.
    */
   stepEndArray(): void {
-    if ( !( this.#current > 0 ) ) {
+    this.assertNotDone();
+
+    if ( !( this.#state > 0 ) ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( this.#current - 1 > 0 && ( this.#current - 1 & 1 ) === 0 ) {
+    if ( this.#state - 1 > 0 && ( this.#state - 1 & 1 ) === 0 ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    this.#current = this.#stack.pop()!;
+    this.#state = this.#stack.pop()!;
 
-    if ( this.#current === 0 ) {
+    if ( this.#state === 0 ) {
       this.#done = true;
-    } else if ( this.#current > 0 ) {
-      this.#current++;
-    } else if ( this.#current < 0 ) {
-      this.#current--;
+    } else if ( this.#state > 0 ) {
+      this.#state++;
+    } else if ( this.#state < 0 ) {
+      this.#state--;
     }
   }
 
@@ -203,29 +239,31 @@ class Grammar {
    * @throws {SyntaxError} If the current container is not an object or an object member is incomplete.
    */
   stepEndObject(): void {
-    if ( !( this.#current < 0 ) ) {
+    this.assertNotDone();
+
+    if ( !( this.#state < 0 ) ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( ~this.#current === 0 || ( ~this.#current & 3 ) === 3 ) {
-      this.#current = this.#stack.pop()!;
+    if ( ~this.#state === 0 || ( ~this.#state & 3 ) === 3 ) {
+      this.#state = this.#stack.pop()!;
 
-      if ( this.#current === 0 ) {
+      if ( this.#state === 0 ) {
         this.#done = true;
-      } else if ( this.#current > 0 ) {
-        this.#current++;
-      } else if ( this.#current < 0 ) {
-        this.#current--;
+      } else if ( this.#state > 0 ) {
+        this.#state++;
+      } else if ( this.#state < 0 ) {
+        this.#state--;
       }
 
       return;
     }
 
-    if ( ( ~this.#current & 3 ) === 0 ) {
+    if ( ( ~this.#state & 3 ) === 0 ) {
       throw new SyntaxError( "Expected double-quoted property name" );
     }
 
-    if ( ( ~this.#current & 3 ) === 1 ) {
+    if ( ( ~this.#state & 3 ) === 1 ) {
       throw new SyntaxError( "Expected ':' after property name in object" );
     }
 
@@ -238,23 +276,25 @@ class Grammar {
    * @throws {SyntaxError} If a property name is not expected in the current grammar state.
    */
   stepName(): void {
-    if ( !( this.#current < 0 ) ) {
+    this.assertNotDone();
+
+    if ( !( this.#state < 0 ) ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( ( ~this.#current & 3 ) === 1 ) {
+    if ( ( ~this.#state & 3 ) === 1 ) {
       throw new SyntaxError( "Expected ':' after property name in object" );
     }
 
-    if ( ( ~this.#current & 3 ) === 3 ) {
+    if ( ( ~this.#state & 3 ) === 3 ) {
       throw new SyntaxError( "Expected ',' or '}' after property value in object" );
     }
 
-    if ( ( ~this.#current & 3 ) !== 0 ) {
+    if ( ( ~this.#state & 3 ) !== 0 ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    this.#current--;
+    this.#state--;
   }
 
   /**
@@ -263,39 +303,37 @@ class Grammar {
    * @throws {SyntaxError} If a name separator is not expected in the current grammar state.
    */
   stepNameSeparator(): void {
-    if ( this.#current === 0 && this.#done ) {
-      throw new SyntaxError( "Unexpected non-whitespace character after JSON data" );
-    }
+    this.assertNotDone();
 
-    if ( this.#current > 0 ) {
-      if ( ( this.#current - 1 & 1 ) !== 0 ) {
+    if ( this.#state > 0 ) {
+      if ( ( this.#state - 1 & 1 ) !== 0 ) {
         throw new SyntaxError( "Expected ',' or ']' after array element" );
       }
 
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( !( this.#current < 0 ) ) {
+    if ( !( this.#state < 0 ) ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( ~this.#current === 0 ) {
+    if ( ~this.#state === 0 ) {
       throw new SyntaxError( "Expected property name or '}'" );
     }
 
-    if ( ( ~this.#current & 3 ) === 0 ) {
+    if ( ( ~this.#state & 3 ) === 0 ) {
       throw new SyntaxError( "Expected double-quoted property name" );
     }
 
-    if ( ( ~this.#current & 3 ) === 3 ) {
+    if ( ( ~this.#state & 3 ) === 3 ) {
       throw new SyntaxError( "Expected ',' or '}' after property value in object" );
     }
 
-    if ( ( ~this.#current & 3 ) !== 1 ) {
+    if ( ( ~this.#state & 3 ) !== 1 ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    this.#current--;
+    this.#state--;
   }
 
   /**
@@ -304,40 +342,18 @@ class Grammar {
    * @throws {SyntaxError} If a value is not expected in the current grammar state.
    */
   stepValue(): void {
-    if ( this.#current === 0 ) {
-      if ( this.#done ) {
-        throw new SyntaxError( "Unexpected non-whitespace character after JSON data" );
-      }
+    this.assertCanBeginValue();
 
+    if ( this.#state === 0 ) {
       this.#done = true;
 
       return;
     }
 
-    if ( this.#current > 0 ) {
-      if ( ( this.#current - 1 & 1 ) !== 0 ) {
-        throw new SyntaxError( "Expected ',' or ']' after array element" );
-      }
-
-      this.#current++;
-    } else if ( this.#current < 0 ) {
-      if ( ~this.#current === 0 ) {
-        throw new SyntaxError( "Expected property name or '}'" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 0 ) {
-        throw new SyntaxError( "Expected double-quoted property name" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 1 ) {
-        throw new SyntaxError( "Expected ':' after property name in object" );
-      }
-
-      if ( ( ~this.#current & 3 ) === 3 ) {
-        throw new SyntaxError( "Expected ',' or '}' after property value in object" );
-      }
-
-      this.#current--;
+    if ( this.#state > 0 ) {
+      this.#state++;
+    } else if ( this.#state < 0 ) {
+      this.#state--;
     }
   }
 
@@ -347,40 +363,39 @@ class Grammar {
    * @throws {SyntaxError} If a value separator is not expected in the current grammar state.
    */
   stepValueSeparator(): void {
-    if ( this.#current === 0 ) {
-      if ( this.#done ) {
-        throw new SyntaxError( "Unexpected non-whitespace character after JSON data" );
-      }
+    this.assertNotDone();
 
+    if ( this.#state === 0 ) {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( this.#current > 0 ) {
-      if ( this.#current - 1 === 0 || ( this.#current - 1 & 1 ) === 0 ) {
+    if ( this.#state > 0 ) {
+      if ( this.#state - 1 === 0 || ( this.#state - 1 & 1 ) === 0 ) {
         throw new SyntaxError( "Unexpected character" );
       }
 
-      this.#current++;
-    } else if ( this.#current < 0 ) {
-      if ( ~this.#current === 0 ) {
+      this.#state++;
+    } else if ( this.#state < 0 ) {
+      if ( ~this.#state === 0 ) {
         throw new SyntaxError( "Expected property name or '}'" );
       }
 
-      if ( ( ~this.#current & 3 ) === 0 ) {
+      if ( ( ~this.#state & 3 ) === 0 ) {
         throw new SyntaxError( "Expected double-quoted property name" );
       }
 
-      if ( ( ~this.#current & 3 ) === 1 ) {
+      if ( ( ~this.#state & 3 ) === 1 ) {
         throw new SyntaxError( "Expected ':' after property name in object" );
       }
 
-      if ( ( ~this.#current & 3 ) !== 3 ) {
+      if ( ( ~this.#state & 3 ) !== 3 ) {
         throw new SyntaxError( "Unexpected character" );
       }
 
-      this.#current--;
+      this.#state--;
     }
   }
 }
 
 export default Grammar;
+export type { GrammarOptions };

@@ -223,8 +223,12 @@ Deno.test("[unit] lexer", async ( test ) => {
       expect( lexer.consumeNumber( encoder.encode( "123e" ), 0 ) ).toBe( 0 );
       expect( lexer.consumeNumber( encoder.encode( "123E+" ), 0 ) ).toBe( 0 );
       expect( lexer.consumeNumber( encoder.encode( "123e-" ), 0 ) ).toBe( 0 );
+    });
 
-      expect( lexer.consumeNumber( new Uint8Array( 0 ), 0 ) ).toBe( 0 );
+    await test.step("[case] should return -1 safely when offset is at or beyond buffer length", () => {
+      expect( lexer.consumeNumber( new Uint8Array( 0 ), 0 ) ).toBe( -1 );
+      expect( lexer.consumeNumber( encoder.encode( "123" ), 3 ) ).toBe( -1 );
+      expect( lexer.consumeNumber( encoder.encode( "123" ), 10 ) ).toBe( -1 );
     });
 
     await test.step("[case] should stop consuming exactly before delimiter characters", () => {
@@ -294,6 +298,8 @@ Deno.test("[unit] lexer", async ( test ) => {
       expect( lexer.consumeString( encoder.encode( `"\\u004G"` ), 0 ) ).toBe( -1 );
       expect( lexer.consumeString( encoder.encode( `"\\u123z"` ), 0 ) ).toBe( -1 );
       expect( lexer.consumeString( encoder.encode( `"\\u-123"` ), 0 ) ).toBe( -1 );
+      expect( lexer.consumeString( encoder.encode( `"\\uZ` ), 0 ) ).toBe( -1 );
+      expect( lexer.consumeString( encoder.encode( `"\\u12G` ), 0 ) ).toBe( -1 );
     });
 
     await test.step("[case] should handle stream truncation and atomic resumption across chunks", () => {

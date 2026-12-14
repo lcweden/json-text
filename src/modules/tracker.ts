@@ -1,5 +1,17 @@
 /**
- * Object property name and duplicate-key scope tracker across nesting levels.
+ * Configuration options for {@link Tracker}.
+ */
+type TrackerOptions = {
+  /**
+   * Whether to require unique property names within the same JSON object.
+   *
+   * @default true
+   */
+  uniqueNames?: boolean;
+};
+
+/**
+ * Object property name duplicate-name scope tracker across nesting levels.
  *
  * @see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}
  */
@@ -10,22 +22,41 @@ class Tracker {
   #depth: number;
 
   /**
-   * The active property name at each object nesting depth.
-   */
-  #names: string[];
-
-  /**
    * The set of seen property names at each object nesting depth.
    */
   #scopes: Set<string>[];
 
   /**
-   * Initialize a new instance of the Tracker class.
+   * Whether property names must be unique within the same object scope.
    */
-  constructor() {
+  #uniqueNames: boolean;
+
+  /**
+   * Initialize a new instance of the Tracker class.
+   *
+   * @param options Optional tracker configuration options.
+   * @throws {TypeError} If `options` is not an object or `uniqueNames` is not a boolean.
+   */
+  constructor( options?: TrackerOptions ) {
+    let uniqueNames = true;
+
+    if ( options !== undefined ) {
+      if ( typeof options !== "object" || options === null ) {
+        throw new TypeError( "options must be an object" );
+      }
+
+      if ( options.uniqueNames !== undefined ) {
+        if ( typeof options.uniqueNames !== "boolean" ) {
+          throw new TypeError( "uniqueNames must be a boolean" );
+        }
+
+        uniqueNames = options.uniqueNames;
+      }
+    }
+
     this.#depth = 0;
-    this.#names = [];
     this.#scopes = [];
+    this.#uniqueNames = uniqueNames;
   }
 
   /**
@@ -36,60 +67,28 @@ class Tracker {
   }
 
   /**
-   * Get the most recently recorded property name in the current object scope, or `""` if none.
-   */
-  get name(): string {
-    return this.#depth > 0 ? this.#names[this.#depth - 1] : "";
-  }
-
-  /**
-   * Record a property name in the current object scope and optionally check for duplicates.
+   * Record a property name in the current object scope and reject duplicates when `uniqueNames` is enabled.
    *
    * @param name The decoded object property name.
-   * @param unique Whether to enforce uniqueness within the current object scope.
-   * @returns `true` if the property name is accepted, or `false` if `unique` is enabled and the name already exists.
+   * @throws {Error} If called outside an active object scope (`depth === 0`).
+   * @throws {SyntaxError} If `uniqueNames` is `true` and `name` already exists in the current scope.
    */
-  add( name: string, unique: boolean ): boolean {
-    const index = this.#depth - 1;
-
-    this.#names[index] = name;
-
-    if ( !unique ) {
-      return true;
+  add( name: string ): void {
+    if ( this.#depth === 0 ) {
+      throw new Error( "Cannot add property name outside an object scope" );
     }
 
-    const scope = this.#scopes[index];
+    if ( !this.#uniqueNames ) {
+      return;
+    }
+
+    const scope = this.#scopes[this.#depth - 1];
 
     if ( scope.has( name ) ) {
-      return false;
+      throw new SyntaxError( `Duplicate object name ${name}` );
     }
 
     scope.add( name );
-
-    return true;
-  }
-
-  /**
-   * Get the active property name at the specified object depth.
-   *
-   * @param depth The 0-based object depth index.
-   * @returns The property name at `depth`, or `""` if not set.
-   */
-  at( depth: number ): string {
-    return this.#names[depth] ?? "";
-  }
-
-  /**
-   * Enter a new object scope, allocating or reusing a property name set for the new depth.
-   */
-  push(): void {
-    this.#names[this.#depth] = "";
-
-    if ( this.#depth >= this.#scopes.length ) {
-      this.#scopes.push( new Set() );
-    }
-
-    this.#depth++;
   }
 
   /**
@@ -101,15 +100,31 @@ class Tracker {
     }
 
     this.#depth--;
-    this.#scopes[this.#depth].clear();
+
+    if ( this.#uniqueNames ) {
+      this.#scopes[this.#depth].clear();
+    }
+  }
+
+  /**
+   * Enter a new object scope, allocating or reusing a property name set when `uniqueNames` is enabled.
+   */
+  push(): void {
+    if ( this.#uniqueNames && this.#depth >= this.#scopes.length ) {
+      this.#scopes.push( new Set() );
+    }
+
+    this.#depth++;
   }
 
   /**
    * Reset the tracker state, clearing all active object scopes.
    */
   reset(): void {
-    for ( let index = 0; index < this.#depth; index++ ) {
-      this.#scopes[index].clear();
+    if ( this.#uniqueNames ) {
+      for ( let index = 0; index < this.#depth; index++ ) {
+        this.#scopes[index].clear();
+      }
     }
 
     this.#depth = 0;
@@ -117,3 +132,4 @@ class Tracker {
 }
 
 export default Tracker;
+export type { TrackerOptions };

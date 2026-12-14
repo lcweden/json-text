@@ -2,20 +2,98 @@ import Grammar from "@src/modules/grammar.ts";
 import { expect } from "@std/expect";
 
 Deno.test("[unit] grammar", async ( test ) => {
+  await test.step("[scenario] constructor and maxDepth options", () => {
+    expect( () => new Grammar( null as unknown as Record<string, never> ) )
+      .toThrow( TypeError );
+
+    expect( () => new Grammar( 1 as unknown as Record<string, never> ) )
+      .toThrow( TypeError );
+
+    expect( () => new Grammar( { maxDepth: "10" as unknown as number } ) )
+      .toThrow( TypeError );
+
+    expect( () => new Grammar( { maxDepth: -1 } ) ).toThrow( RangeError );
+    expect( () => new Grammar( { maxDepth: 1.5 } ) ).toThrow( RangeError );
+    expect( () => new Grammar( { maxDepth: NaN } ) ).toThrow( RangeError );
+
+    const zero = new Grammar( { maxDepth: 0 } );
+
+    expect( () => zero.stepBeginArray() ).toThrow( RangeError );
+    expect( zero.depth ).toBe( 0 );
+    expect( zero.context ).toBeUndefined();
+
+    expect( () => zero.stepBeginObject() ).toThrow( RangeError );
+    expect( zero.depth ).toBe( 0 );
+    expect( zero.context ).toBeUndefined();
+
+    zero.stepValue();
+
+    expect( zero.done ).toBe( true );
+  });
+
+  await test.step("[scenario] maxDepth atomicity and syntax-error priority", () => {
+    const arrayGrammar = new Grammar( { maxDepth: 1 } );
+
+    arrayGrammar.stepBeginArray();
+    arrayGrammar.stepValue();
+
+    expect( () => arrayGrammar.stepBeginArray() )
+      .toThrow( "Expected ',' or ']' after array element" );
+
+    arrayGrammar.stepValueSeparator();
+
+    expect( () => arrayGrammar.stepBeginArray() ).toThrow( RangeError );
+    expect( arrayGrammar.depth ).toBe( 1 );
+    expect( arrayGrammar.context ).toBe( "array" );
+
+    arrayGrammar.stepValue();
+    arrayGrammar.stepEndArray();
+
+    expect( arrayGrammar.done ).toBe( true );
+
+    const objectGrammar = new Grammar( { maxDepth: 1 } );
+
+    objectGrammar.stepBeginObject();
+    objectGrammar.stepName();
+    objectGrammar.stepNameSeparator();
+
+    expect( () => objectGrammar.stepBeginObject() ).toThrow( RangeError );
+    expect( objectGrammar.depth ).toBe( 1 );
+    expect( objectGrammar.context ).toBe( "object" );
+
+    objectGrammar.stepValue();
+    objectGrammar.stepEndObject();
+
+    expect( objectGrammar.done ).toBe( true );
+  });
+
   await test.step("[scenario] top-level scalar value lifecycle", () => {
     const grammar = new Grammar();
 
     expect( grammar.depth ).toBe( 0 );
     expect( grammar.done ).toBe( false );
-    expect( grammar.type ).toBeUndefined();
-    expect( grammar.step ).toBeUndefined();
-    expect( grammar.index ).toBe( -1 );
+    expect( grammar.context ).toBeUndefined();
+    expect( grammar.expectsName() ).toBe( false );
+    expect( () => grammar.assertDone() ).toThrow( "Unexpected end of data" );
+
+    grammar.assertNotDone();
+    grammar.assertCanBeginValue();
+
+    expect( grammar.done ).toBe( false );
 
     grammar.stepValue();
 
     expect( grammar.depth ).toBe( 0 );
     expect( grammar.done ).toBe( true );
-    expect( grammar.type ).toBeUndefined();
+    expect( grammar.context ).toBeUndefined();
+
+    grammar.assertDone();
+
+    expect( () => grammar.assertNotDone() )
+      .toThrow( "Unexpected non-whitespace character after JSON data" );
+
+    expect( () => grammar.assertCanBeginValue() )
+      .toThrow( "Unexpected non-whitespace character after JSON data" );
 
     expect( () => grammar.stepValue() )
       .toThrow( "Unexpected non-whitespace character after JSON data" );
@@ -26,6 +104,15 @@ Deno.test("[unit] grammar", async ( test ) => {
     expect( () => grammar.stepBeginObject() )
       .toThrow( "Unexpected non-whitespace character after JSON data" );
 
+    expect( () => grammar.stepEndArray() )
+      .toThrow( "Unexpected non-whitespace character after JSON data" );
+
+    expect( () => grammar.stepEndObject() )
+      .toThrow( "Unexpected non-whitespace character after JSON data" );
+
+    expect( () => grammar.stepName() )
+      .toThrow( "Unexpected non-whitespace character after JSON data" );
+
     expect( () => grammar.stepNameSeparator() )
       .toThrow( "Unexpected non-whitespace character after JSON data" );
 
@@ -34,50 +121,41 @@ Deno.test("[unit] grammar", async ( test ) => {
 
     grammar.reset();
 
+    expect( grammar.done ).toBe( false );
     expect( () => grammar.stepValueSeparator() )
       .toThrow( "Unexpected character" );
   });
 
-  await test.step("[scenario] array lifecycle, step transitions, and index tracking", () => {
+  await test.step("[scenario] array lifecycle and transitions", () => {
     const grammar = new Grammar();
 
     grammar.stepBeginArray();
 
     expect( grammar.depth ).toBe( 1 );
-    expect( grammar.type ).toBe( "array" );
-    expect( grammar.index ).toBe( 0 );
-    expect( grammar.step ).toBe( 1 );
+    expect( grammar.context ).toBe( "array" );
+    expect( grammar.expectsName() ).toBe( false );
 
+    grammar.assertCanBeginValue();
     grammar.stepValue();
 
-    expect( grammar.index ).toBe( 0 );
-    expect( grammar.step ).toBe( 2 );
+    expect( () => grammar.assertCanBeginValue() )
+      .toThrow( "Expected ',' or ']' after array element" );
 
     grammar.stepValueSeparator();
-
-    expect( grammar.index ).toBe( 1 );
-    expect( grammar.step ).toBe( 1 );
-
+    grammar.assertCanBeginValue();
     grammar.stepValue();
-
-    expect( grammar.index ).toBe( 1 );
-    expect( grammar.step ).toBe( 2 );
-
     grammar.stepEndArray();
 
     expect( grammar.depth ).toBe( 0 );
     expect( grammar.done ).toBe( true );
-    expect( grammar.type ).toBeUndefined();
-    expect( grammar.index ).toBe( -1 );
+    expect( grammar.context ).toBeUndefined();
   });
 
   await test.step("[scenario] empty array handling", () => {
     const grammar = new Grammar();
 
     grammar.stepBeginArray();
-
-    expect( grammar.step ).toBe( 1 );
-
+    grammar.assertCanBeginValue();
     grammar.stepEndArray();
 
     expect( grammar.depth ).toBe( 0 );
@@ -136,48 +214,49 @@ Deno.test("[unit] grammar", async ( test ) => {
       .toThrow( "Unexpected character" );
   });
 
-  await test.step("[scenario] object lifecycle and 4-phase micro-steps", () => {
+  await test.step("[scenario] object lifecycle and expectations", () => {
     const grammar = new Grammar();
 
     grammar.stepBeginObject();
 
     expect( grammar.depth ).toBe( 1 );
-    expect( grammar.type ).toBe( "object" );
-    expect( grammar.step ).toBe( 1 );
+    expect( grammar.context ).toBe( "object" );
+    expect( grammar.expectsName() ).toBe( true );
+    expect( () => grammar.assertCanBeginValue() )
+      .toThrow( "Expected property name or '}'" );
 
     grammar.stepName();
 
-    expect( grammar.step ).toBe( 2 );
+    expect( grammar.expectsName() ).toBe( false );
+    expect( () => grammar.assertCanBeginValue() )
+      .toThrow( "Expected ':' after property name in object" );
 
     grammar.stepNameSeparator();
 
-    expect( grammar.step ).toBe( 3 );
+    expect( grammar.expectsName() ).toBe( false );
 
+    grammar.assertCanBeginValue();
     grammar.stepValue();
 
-    expect( grammar.step ).toBe( 4 );
+    expect( grammar.expectsName() ).toBe( false );
+    expect( () => grammar.assertCanBeginValue() )
+      .toThrow( "Expected ',' or '}' after property value in object" );
 
     grammar.stepValueSeparator();
 
-    expect( grammar.step ).toBe( 1 );
+    expect( grammar.expectsName() ).toBe( true );
+    expect( () => grammar.assertCanBeginValue() )
+      .toThrow( "Expected double-quoted property name" );
 
     grammar.stepName();
-
-    expect( grammar.step ).toBe( 2 );
-
     grammar.stepNameSeparator();
-
-    expect( grammar.step ).toBe( 3 );
-
     grammar.stepValue();
-
-    expect( grammar.step ).toBe( 4 );
-
     grammar.stepEndObject();
 
     expect( grammar.depth ).toBe( 0 );
     expect( grammar.done ).toBe( true );
-    expect( grammar.type ).toBeUndefined();
+    expect( grammar.context ).toBeUndefined();
+    expect( grammar.expectsName() ).toBe( false );
   });
 
   await test.step("[scenario] empty object handling", () => {
@@ -185,7 +264,7 @@ Deno.test("[unit] grammar", async ( test ) => {
 
     grammar.stepBeginObject();
 
-    expect( grammar.step ).toBe( 1 );
+    expect( grammar.expectsName() ).toBe( true );
 
     grammar.stepEndObject();
 
@@ -315,62 +394,49 @@ Deno.test("[unit] grammar", async ( test ) => {
 
     grammar.stepName();
     grammar.stepNameSeparator();
-
-    expect( grammar.step ).toBe( 3 );
-
+    grammar.assertCanBeginValue();
     grammar.stepBeginArray();
 
     expect( grammar.depth ).toBe( 2 );
-    expect( grammar.type ).toBe( "array" );
-    expect( grammar.index ).toBe( 0 );
-    expect( grammar.step ).toBe( 1 );
+    expect( grammar.context ).toBe( "array" );
 
     grammar.stepBeginObject();
 
     expect( grammar.depth ).toBe( 3 );
-    expect( grammar.type ).toBe( "object" );
+    expect( grammar.context ).toBe( "object" );
 
     grammar.stepName();
     grammar.stepNameSeparator();
     grammar.stepBeginObject();
 
     expect( grammar.depth ).toBe( 4 );
-    expect( grammar.type ).toBe( "object" );
+    expect( grammar.context ).toBe( "object" );
 
     grammar.stepEndObject();
 
     expect( grammar.depth ).toBe( 3 );
-    expect( grammar.type ).toBe( "object" );
-    expect( grammar.step ).toBe( 4 );
+    expect( grammar.context ).toBe( "object" );
 
     grammar.stepEndObject();
 
     expect( grammar.depth ).toBe( 2 );
-    expect( grammar.type ).toBe( "array" );
-    expect( grammar.index ).toBe( 0 );
-    expect( grammar.step ).toBe( 2 );
+    expect( grammar.context ).toBe( "array" );
 
     grammar.stepValueSeparator();
-
-    expect( grammar.index ).toBe( 1 );
-
     grammar.stepBeginArray();
 
     expect( grammar.depth ).toBe( 3 );
-    expect( grammar.type ).toBe( "array" );
+    expect( grammar.context ).toBe( "array" );
 
     grammar.stepEndArray();
 
     expect( grammar.depth ).toBe( 2 );
-    expect( grammar.type ).toBe( "array" );
-    expect( grammar.index ).toBe( 1 );
-    expect( grammar.step ).toBe( 2 );
+    expect( grammar.context ).toBe( "array" );
 
     grammar.stepEndArray();
 
     expect( grammar.depth ).toBe( 1 );
-    expect( grammar.type ).toBe( "object" );
-    expect( grammar.step ).toBe( 4 );
+    expect( grammar.context ).toBe( "object" );
 
     grammar.stepEndObject();
 

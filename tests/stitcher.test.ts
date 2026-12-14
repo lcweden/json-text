@@ -135,5 +135,42 @@ Deno.test("[unit] stitcher", async ( test ) => {
       expect( stitcher.bytes ).toEqual( encoder.encode( "cde0123456789" ) );
       expect( stitcher.bytes.buffer.byteLength ).toBe( 13 );
     });
+
+    await test.step("[case] should avoid allocation when stitching an empty chunk onto retained bytes", () => {
+      const stitcher = new Stitcher();
+      const first = encoder.encode( "abcdef" );
+
+      stitcher.stitch( first, 0 );
+      stitcher.stitch( new Uint8Array( 0 ), 0 );
+
+      expect( stitcher.bytes ).toEqual( first );
+      expect( stitcher.bytes.buffer ).toBe( first.buffer );
+
+      stitcher.stitch( new Uint8Array( 0 ), 2 );
+
+      expect( stitcher.bytes ).toEqual( encoder.encode( "cdef" ) );
+      expect( stitcher.bytes.buffer ).toBe( first.buffer );
+
+      stitcher.stitch( encoder.encode( "gh" ), 1 );
+
+      expect( stitcher.bytes ).toEqual( encoder.encode( "defgh" ) );
+
+      const ownedBuffer = stitcher.bytes.buffer;
+
+      stitcher.stitch( new Uint8Array( 0 ), 0 );
+
+      expect( stitcher.bytes ).toEqual( encoder.encode( "defgh" ) );
+      expect( stitcher.bytes.buffer ).toBe( ownedBuffer );
+
+      stitcher.stitch( new Uint8Array( 0 ), 2 );
+
+      expect( stitcher.bytes ).toEqual( encoder.encode( "fgh" ) );
+      expect( stitcher.bytes.buffer ).toBe( ownedBuffer );
+
+      stitcher.stitch( encoder.encode( "ij" ), 0 );
+
+      expect( stitcher.bytes ).toEqual( encoder.encode( "fghij" ) );
+      expect( stitcher.bytes.buffer ).toBe( ownedBuffer );
+    });
   });
 });
