@@ -16,7 +16,13 @@ Deno.test("[unit] json-grammar", async ( test ) => {
     expect( () => new JSONGrammar( { maxDepth: 1.5 } ) ).toThrow( RangeError );
     expect( () => new JSONGrammar( { maxDepth: NaN } ) ).toThrow( RangeError );
 
+    const defaultGrammar = new JSONGrammar();
+
+    expect( defaultGrammar.maxDepth ).toBe( 10000 );
+
     const zero = new JSONGrammar( { maxDepth: 0 } );
+
+    expect( zero.maxDepth ).toBe( 0 );
 
     expect( () => zero.stepBeginArray() ).toThrow( RangeError );
     expect( zero.depth ).toBe( 0 );

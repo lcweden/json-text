@@ -67,6 +67,13 @@ class JSONNameScope {
   }
 
   /**
+   * Get whether property names must be unique within the same object scope.
+   */
+  get uniqueNames(): boolean {
+    return this.#uniqueNames;
+  }
+
+  /**
    * Record a property name in the current object scope and reject duplicates when `uniqueNames` is enabled.
    *
    * @param name The decoded object property name.

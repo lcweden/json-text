@@ -1,7 +1,4 @@
-/**
- * Shared zero-length UTF-8 byte array sentinel.
- */
-const EMPTY_BYTES = new Uint8Array( 0 );
+import { EMPTY_BYTES } from "#src/common/constants.ts";
 
 /**
  * Byte chunk stitcher with zero-copy pass-through, in-place compaction,

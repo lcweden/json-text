@@ -3,10 +3,15 @@ import { expect } from "@std/expect";
 
 Deno.test("[unit] json-name-scope", async ( test ) => {
   await test.step("[scenario] constructor and options", async ( test ) => {
-    await test.step("[case] should initialize with depth 0", () => {
-      const tracker = new JSONNameScope();
+    await test.step("[case] should initialize with depth 0 and uniqueNames true", () => {
+      const scope = new JSONNameScope();
 
-      expect( tracker.depth ).toBe( 0 );
+      expect( scope.depth ).toBe( 0 );
+      expect( scope.uniqueNames ).toBe( true );
+
+      const lax = new JSONNameScope( { uniqueNames: false } );
+
+      expect( lax.uniqueNames ).toBe( false );
     });
 
     await test.step("[case] should throw TypeError when options or uniqueNames has an invalid type", () => {

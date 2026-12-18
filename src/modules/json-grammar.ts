@@ -102,6 +102,13 @@ class JSONGrammar {
   }
 
   /**
+   * Get the maximum allowed container nesting depth.
+   */
+  get maxDepth(): number {
+    return this.#maxDepth;
+  }
+
+  /**
    * Assert that a JSON value can begin in the current grammar state without mutating state.
    *
    * @throws {SyntaxError} If a value is not expected in the current grammar state.
