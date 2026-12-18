@@ -1,8 +1,8 @@
 import type { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/types.ts";
-import Grammar from "#src/modules/grammar.ts";
-import Lexer from "#src/modules/lexer.ts";
-import Stitcher from "#src/modules/stitcher.ts";
-import Tracker from "#src/modules/tracker.ts";
+import ByteStitcher from "#src/modules/byte-stitcher.ts";
+import JSONGrammar from "#src/modules/json-grammar.ts";
+import JSONLexer from "#src/modules/json-lexer.ts";
+import JSONNameScope from "#src/modules/json-name-scope.ts";
 
 /**
  * Configuration options for {@link JSONTextReader}.
@@ -72,12 +72,12 @@ class JSONTextReader {
   /**
    * The JSON grammar pushdown automaton.
    */
-  #grammar: Grammar;
+  #grammar: JSONGrammar;
 
   /**
    * The JSON token lexer.
    */
-  #lexer: Lexer;
+  #lexer: JSONLexer;
 
   /**
    * The current read cursor within the active byte view.
@@ -85,19 +85,19 @@ class JSONTextReader {
   #position: number;
 
   /**
+   * The object property name uniqueness scope guard.
+   */
+  #scope: JSONNameScope;
+
+  /**
    * The byte chunk stitcher managing the active byte view.
    */
-  #stitcher: Stitcher;
+  #stitcher: ByteStitcher;
 
   /**
    * Target container depth for an in-progress `skipValue()` operation, or `-1` if inactive.
    */
   #target: number;
-
-  /**
-   * The object property name duplicate-name scope tracker.
-   */
-  #tracker: Tracker;
 
   /**
    * Initialize a new instance of the JSONTextReader class.
@@ -127,12 +127,12 @@ class JSONTextReader {
     this.#closed = false;
     this.#consumed = 0;
     this.#decoder = new TextDecoder( "utf-8", { fatal } );
-    this.#grammar = new Grammar( options );
-    this.#lexer = new Lexer();
+    this.#grammar = new JSONGrammar( options );
+    this.#lexer = new JSONLexer();
     this.#position = 0;
-    this.#stitcher = new Stitcher();
+    this.#scope = new JSONNameScope( options );
+    this.#stitcher = new ByteStitcher();
     this.#target = -1;
-    this.#tracker = new Tracker( options );
   }
 
   /**
@@ -186,7 +186,7 @@ class JSONTextReader {
    */
   peekKind(): JSONStructuralCharacter | JSONPrimitiveValue | undefined {
     const view = this.#stitcher.bytes;
-    const position = Lexer.skipWhitespace( view, this.#position );
+    const position = JSONLexer.skipWhitespace( view, this.#position );
 
     this.#position = position;
 
@@ -200,7 +200,7 @@ class JSONTextReader {
 
     this.#grammar.assertNotDone();
 
-    const kind = Lexer.getTokenKind( view[position] );
+    const kind = JSONLexer.getTokenKind( view[position] );
 
     if ( kind === undefined ) {
       throw new SyntaxError( "Unexpected character" );
@@ -247,7 +247,7 @@ class JSONTextReader {
   readToken(): Uint8Array | undefined {
     const view = this.#stitcher.bytes;
 
-    this.#position = Lexer.skipWhitespace( view, this.#position );
+    this.#position = JSONLexer.skipWhitespace( view, this.#position );
 
     if ( this.#position >= view.length ) {
       if ( this.#closed ) {
@@ -280,7 +280,7 @@ class JSONTextReader {
       }
       case 0x7B /* { */: {
         this.#grammar.stepBeginObject();
-        this.#tracker.push();
+        this.#scope.push();
 
         const start = this.#position;
         const end = ++this.#position;
@@ -289,7 +289,7 @@ class JSONTextReader {
       }
       case 0x7D /* } */: {
         this.#grammar.stepEndObject();
-        this.#tracker.pop();
+        this.#scope.pop();
 
         const start = this.#position;
         const end = ++this.#position;
@@ -333,7 +333,7 @@ class JSONTextReader {
           const decoded = this.#decoder.decode( bytes );
           const name = JSON.parse( decoded );
 
-          this.#tracker.add( name );
+          this.#scope.add( name );
           this.#grammar.stepName();
         } else {
           this.#grammar.assertCanBeginValue();
@@ -505,9 +505,9 @@ class JSONTextReader {
     this.#grammar.reset();
     this.#lexer.reset();
     this.#position = 0;
+    this.#scope.reset();
     this.#stitcher.reset();
     this.#target = -1;
-    this.#tracker.reset();
   }
 
   /**

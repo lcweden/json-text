@@ -5,14 +5,14 @@ import type { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/ty
  *
  * @see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}
  */
-class Lexer {
+class JSONLexer {
   /**
    * Relative byte offset from the string start for resuming string scanning.
    */
   #checkpoint: number;
 
   /**
-   * Initialize a new instance of the Lexer class.
+   * Initialize a new instance of the JSONLexer class.
    */
   constructor() {
     this.#checkpoint = 0;
@@ -517,4 +517,4 @@ class Lexer {
   }
 }
 
-export default Lexer;
+export default JSONLexer;

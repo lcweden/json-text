@@ -1,9 +1,9 @@
 import type { JSONStructuredValue } from "#src/common/types.ts";
 
 /**
- * Configuration options for {@link Grammar}.
+ * Configuration options for {@link JSONGrammar}.
  */
-type GrammarOptions = {
+type JSONGrammarOptions = {
   /**
    * The maximum allowed nesting depth of JSON arrays and objects.
    *
@@ -17,7 +17,7 @@ type GrammarOptions = {
  *
  * @see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}
  */
-class Grammar {
+class JSONGrammar {
   /**
    * Whether the top-level JSON value is complete.
    */
@@ -39,13 +39,13 @@ class Grammar {
   #state: number;
 
   /**
-   * Initialize a new instance of the Grammar class.
+   * Initialize a new instance of the JSONGrammar class.
    *
    * @param options Optional grammar configuration options.
    * @throws {TypeError} If `options` is not an object or `maxDepth` is not a number.
    * @throws {RangeError} If `maxDepth` is not a non-negative integer.
    */
-  constructor( options?: GrammarOptions ) {
+  constructor( options?: JSONGrammarOptions ) {
     let maxDepth = 10000;
 
     if ( options !== undefined ) {
@@ -397,5 +397,5 @@ class Grammar {
   }
 }
 
-export default Grammar;
-export type { GrammarOptions };
+export default JSONGrammar;
+export type { JSONGrammarOptions };

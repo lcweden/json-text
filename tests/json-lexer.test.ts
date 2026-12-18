@@ -1,34 +1,34 @@
-import Lexer from "@src/modules/lexer.ts";
+import JSONLexer from "@src/modules/json-lexer.ts";
 import { expect } from "@std/expect";
 
-Deno.test("[unit] lexer", async ( test ) => {
+Deno.test("[unit] json-lexer", async ( test ) => {
   await test.step("[scenario] get token type", async ( test ) => {
     await test.step("[case] should identify structural characters", () => {
-      expect( Lexer.getTokenKind( 0x7B /* { */ ) ).toBe( "begin-object" );
-      expect( Lexer.getTokenKind( 0x7D /* } */ ) ).toBe( "end-object" );
-      expect( Lexer.getTokenKind( 0x5B /* [ */ ) ).toBe( "begin-array" );
-      expect( Lexer.getTokenKind( 0x5D /* ] */ ) ).toBe( "end-array" );
-      expect( Lexer.getTokenKind( 0x3A /* : */ ) ).toBe( "name-separator" );
-      expect( Lexer.getTokenKind( 0x2C /* , */ ) ).toBe( "value-separator" );
+      expect( JSONLexer.getTokenKind( 0x7B /* { */ ) ).toBe( "begin-object" );
+      expect( JSONLexer.getTokenKind( 0x7D /* } */ ) ).toBe( "end-object" );
+      expect( JSONLexer.getTokenKind( 0x5B /* [ */ ) ).toBe( "begin-array" );
+      expect( JSONLexer.getTokenKind( 0x5D /* ] */ ) ).toBe( "end-array" );
+      expect( JSONLexer.getTokenKind( 0x3A /* : */ ) ).toBe( "name-separator" );
+      expect( JSONLexer.getTokenKind( 0x2C /* , */ ) ).toBe( "value-separator" );
     });
 
     await test.step("[case] should identify primitive value leading bytes", () => {
-      expect( Lexer.getTokenKind( 0x22 /* " */ ) ).toBe( "string" );
-      expect( Lexer.getTokenKind( 0x74 /* t */ ) ).toBe( "true" );
-      expect( Lexer.getTokenKind( 0x66 /* f */ ) ).toBe( "false" );
-      expect( Lexer.getTokenKind( 0x6E /* n */ ) ).toBe( "null" );
-      expect( Lexer.getTokenKind( 0x2D /* - */ ) ).toBe( "number" );
+      expect( JSONLexer.getTokenKind( 0x22 /* " */ ) ).toBe( "string" );
+      expect( JSONLexer.getTokenKind( 0x74 /* t */ ) ).toBe( "true" );
+      expect( JSONLexer.getTokenKind( 0x66 /* f */ ) ).toBe( "false" );
+      expect( JSONLexer.getTokenKind( 0x6E /* n */ ) ).toBe( "null" );
+      expect( JSONLexer.getTokenKind( 0x2D /* - */ ) ).toBe( "number" );
 
       for ( let byte = 0x30 /* 0 */; byte <= 0x39 /* 9 */; byte++ ) {
-        expect( Lexer.getTokenKind( byte ) ).toBe( "number" );
+        expect( JSONLexer.getTokenKind( byte ) ).toBe( "number" );
       }
     });
 
     await test.step("[case] should return undefined for unrecognized bytes", () => {
-      expect( Lexer.getTokenKind( 0x20 /* [space] */ ) ).toBeUndefined();
-      expect( Lexer.getTokenKind( 0x2B /* + */ ) ).toBeUndefined();
-      expect( Lexer.getTokenKind( 0x61 /* a */ ) ).toBeUndefined();
-      expect( Lexer.getTokenKind( 0xFF ) ).toBeUndefined();
+      expect( JSONLexer.getTokenKind( 0x20 /* [space] */ ) ).toBeUndefined();
+      expect( JSONLexer.getTokenKind( 0x2B /* + */ ) ).toBeUndefined();
+      expect( JSONLexer.getTokenKind( 0x61 /* a */ ) ).toBeUndefined();
+      expect( JSONLexer.getTokenKind( 0xFF ) ).toBeUndefined();
     });
   });
 
@@ -36,40 +36,40 @@ Deno.test("[unit] lexer", async ( test ) => {
     const encoder = new TextEncoder();
 
     await test.step("[case] should skip all valid JSON whitespace characters", () => {
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x20, 0x41 ] ), 0 ) ).toBe( 1 );
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x09, 0x41 ] ), 0 ) ).toBe( 1 );
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x0A, 0x41 ] ), 0 ) ).toBe( 1 );
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x0D, 0x41 ] ), 0 ) ).toBe( 1 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x20, 0x41 ] ), 0 ) ).toBe( 1 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x09, 0x41 ] ), 0 ) ).toBe( 1 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x0A, 0x41 ] ), 0 ) ).toBe( 1 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x0D, 0x41 ] ), 0 ) ).toBe( 1 );
     });
 
     await test.step("[case] should return initial offset if starting byte is not whitespace", () => {
-      expect( Lexer.skipWhitespace( encoder.encode( "A" ), 0 ) ).toBe( 0 );
+      expect( JSONLexer.skipWhitespace( encoder.encode( "A" ), 0 ) ).toBe( 0 );
     });
 
     await test.step("[case] should skip whitespace starting from a non-zero offset", () => {
-      expect( Lexer.skipWhitespace( encoder.encode( "X   Y" ), 1 ) ).toBe( 4 );
+      expect( JSONLexer.skipWhitespace( encoder.encode( "X   Y" ), 1 ) ).toBe( 4 );
     });
 
     await test.step("[case] should advance to bytes.length when buffer contains only whitespace", () => {
-      expect( Lexer.skipWhitespace( encoder.encode( "  \t\r\n  " ), 0 ) ).toBe( 7 );
+      expect( JSONLexer.skipWhitespace( encoder.encode( "  \t\r\n  " ), 0 ) ).toBe( 7 );
     });
 
     await test.step("[case] should strictly stop at ASCII control characters that are NOT JSON whitespace", () => {
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x00, 0x20 ] ), 0 ) ).toBe( 0 );
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x0B, 0x20 ] ), 0 ) ).toBe( 0 );
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x0C, 0x20 ] ), 0 ) ).toBe( 0 );
-      expect( Lexer.skipWhitespace( new Uint8Array( [ 0x1F, 0x20 ] ), 0 ) ).toBe( 0 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x00, 0x20 ] ), 0 ) ).toBe( 0 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x0B, 0x20 ] ), 0 ) ).toBe( 0 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x0C, 0x20 ] ), 0 ) ).toBe( 0 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( [ 0x1F, 0x20 ] ), 0 ) ).toBe( 0 );
     });
 
     await test.step("[case] should handle empty buffer and out-of-bounds offset safely", () => {
-      expect( Lexer.skipWhitespace( new TextEncoder().encode( "abc" ), 3 ) ).toBe( 3 );
-      expect( Lexer.skipWhitespace( new TextEncoder().encode( "abc" ), 10 ) ).toBe( 10 );
-      expect( Lexer.skipWhitespace( new Uint8Array( 0 ), 0 ) ).toBe( 0 );
+      expect( JSONLexer.skipWhitespace( new TextEncoder().encode( "abc" ), 3 ) ).toBe( 3 );
+      expect( JSONLexer.skipWhitespace( new TextEncoder().encode( "abc" ), 10 ) ).toBe( 10 );
+      expect( JSONLexer.skipWhitespace( new Uint8Array( 0 ), 0 ) ).toBe( 0 );
     });
   });
 
   await test.step("[scenario] consume literals", async ( test ) => {
-    const lexer = new Lexer();
+    const lexer = new JSONLexer();
     const encoder = new TextEncoder();
 
     await test.step("[case] should consume null, true, and false and return length", () => {
@@ -152,7 +152,7 @@ Deno.test("[unit] lexer", async ( test ) => {
   });
 
   await test.step("[scenario] consume number", async ( test ) => {
-    const lexer = new Lexer();
+    const lexer = new JSONLexer();
     const encoder = new TextEncoder();
 
     await test.step("[case] should consume valid integers and negative integers", () => {
@@ -242,7 +242,7 @@ Deno.test("[unit] lexer", async ( test ) => {
   });
 
   await test.step("[scenario] consume string", async ( test ) => {
-    const lexer = new Lexer();
+    const lexer = new JSONLexer();
     const encoder = new TextEncoder();
 
     await test.step("[case] should consume plain ASCII strings via fast path", () => {

@@ -1,7 +1,7 @@
 /**
- * Configuration options for {@link Tracker}.
+ * Configuration options for {@link JSONNameScope}.
  */
-type TrackerOptions = {
+type JSONNameScopeOptions = {
   /**
    * Whether to require unique property names within the same JSON object.
    *
@@ -11,11 +11,11 @@ type TrackerOptions = {
 };
 
 /**
- * Object property name duplicate-name scope tracker across nesting levels.
+ * Scoped uniqueness guard for object property names across nesting levels.
  *
  * @see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}
  */
-class Tracker {
+class JSONNameScope {
   /**
    * The current object nesting depth.
    */
@@ -32,12 +32,12 @@ class Tracker {
   #uniqueNames: boolean;
 
   /**
-   * Initialize a new instance of the Tracker class.
+   * Initialize a new instance of the JSONNameScope class.
    *
-   * @param options Optional tracker configuration options.
+   * @param options Optional name scope configuration options.
    * @throws {TypeError} If `options` is not an object or `uniqueNames` is not a boolean.
    */
-  constructor( options?: TrackerOptions ) {
+  constructor( options?: JSONNameScopeOptions ) {
     let uniqueNames = true;
 
     if ( options !== undefined ) {
@@ -118,7 +118,7 @@ class Tracker {
   }
 
   /**
-   * Reset the tracker state, clearing all active object scopes.
+   * Reset the name scope state, clearing all active object scopes.
    */
   reset(): void {
     if ( this.#uniqueNames ) {
@@ -131,5 +131,5 @@ class Tracker {
   }
 }
 
-export default Tracker;
-export type { TrackerOptions };
+export default JSONNameScope;
+export type { JSONNameScopeOptions };

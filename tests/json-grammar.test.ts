@@ -1,22 +1,22 @@
-import Grammar from "@src/modules/grammar.ts";
+import JSONGrammar from "@src/modules/json-grammar.ts";
 import { expect } from "@std/expect";
 
-Deno.test("[unit] grammar", async ( test ) => {
+Deno.test("[unit] json-grammar", async ( test ) => {
   await test.step("[scenario] constructor and maxDepth options", () => {
-    expect( () => new Grammar( null as unknown as Record<string, never> ) )
+    expect( () => new JSONGrammar( null as unknown as Record<string, never> ) )
       .toThrow( TypeError );
 
-    expect( () => new Grammar( 1 as unknown as Record<string, never> ) )
+    expect( () => new JSONGrammar( 1 as unknown as Record<string, never> ) )
       .toThrow( TypeError );
 
-    expect( () => new Grammar( { maxDepth: "10" as unknown as number } ) )
+    expect( () => new JSONGrammar( { maxDepth: "10" as unknown as number } ) )
       .toThrow( TypeError );
 
-    expect( () => new Grammar( { maxDepth: -1 } ) ).toThrow( RangeError );
-    expect( () => new Grammar( { maxDepth: 1.5 } ) ).toThrow( RangeError );
-    expect( () => new Grammar( { maxDepth: NaN } ) ).toThrow( RangeError );
+    expect( () => new JSONGrammar( { maxDepth: -1 } ) ).toThrow( RangeError );
+    expect( () => new JSONGrammar( { maxDepth: 1.5 } ) ).toThrow( RangeError );
+    expect( () => new JSONGrammar( { maxDepth: NaN } ) ).toThrow( RangeError );
 
-    const zero = new Grammar( { maxDepth: 0 } );
+    const zero = new JSONGrammar( { maxDepth: 0 } );
 
     expect( () => zero.stepBeginArray() ).toThrow( RangeError );
     expect( zero.depth ).toBe( 0 );
@@ -32,7 +32,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] maxDepth atomicity and syntax-error priority", () => {
-    const arrayGrammar = new Grammar( { maxDepth: 1 } );
+    const arrayGrammar = new JSONGrammar( { maxDepth: 1 } );
 
     arrayGrammar.stepBeginArray();
     arrayGrammar.stepValue();
@@ -51,7 +51,7 @@ Deno.test("[unit] grammar", async ( test ) => {
 
     expect( arrayGrammar.done ).toBe( true );
 
-    const objectGrammar = new Grammar( { maxDepth: 1 } );
+    const objectGrammar = new JSONGrammar( { maxDepth: 1 } );
 
     objectGrammar.stepBeginObject();
     objectGrammar.stepName();
@@ -68,7 +68,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] top-level scalar value lifecycle", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     expect( grammar.depth ).toBe( 0 );
     expect( grammar.done ).toBe( false );
@@ -127,7 +127,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] array lifecycle and transitions", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     grammar.stepBeginArray();
 
@@ -152,7 +152,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] empty array handling", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     grammar.stepBeginArray();
     grammar.assertCanBeginValue();
@@ -163,7 +163,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] array syntax violations", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     grammar.stepBeginArray();
     grammar.stepValue();
@@ -215,7 +215,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] object lifecycle and expectations", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     grammar.stepBeginObject();
 
@@ -260,7 +260,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] empty object handling", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     grammar.stepBeginObject();
 
@@ -273,7 +273,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] object syntax violations", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     grammar.stepBeginObject();
 
@@ -386,7 +386,7 @@ Deno.test("[unit] grammar", async ( test ) => {
   });
 
   await test.step("[scenario] nested structures and parent stack restoration", () => {
-    const grammar = new Grammar();
+    const grammar = new JSONGrammar();
 
     grammar.stepBeginObject();
 

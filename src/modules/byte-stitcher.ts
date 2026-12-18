@@ -1,8 +1,13 @@
 /**
+ * Shared zero-length UTF-8 byte array sentinel.
+ */
+const EMPTY_BYTES = new Uint8Array( 0 );
+
+/**
  * Byte chunk stitcher with zero-copy pass-through, in-place compaction,
  * and exponential capacity growth.
  */
-class Stitcher {
+class ByteStitcher {
   /**
    * The active byte view representing unconsumed and newly stitched bytes.
    */
@@ -14,10 +19,10 @@ class Stitcher {
   #owned: boolean;
 
   /**
-   * Initialize a new instance of the Stitcher class.
+   * Initialize a new instance of the ByteStitcher class.
    */
   constructor() {
-    this.#bytes = new Uint8Array( 0 );
+    this.#bytes = EMPTY_BYTES;
     this.#owned = false;
   }
 
@@ -32,7 +37,7 @@ class Stitcher {
    * Reset the stitcher state, releasing the current byte view.
    */
   reset(): void {
-    this.#bytes = new Uint8Array( 0 );
+    this.#bytes = EMPTY_BYTES;
     this.#owned = false;
   }
 
@@ -96,4 +101,4 @@ class Stitcher {
   }
 }
 
-export default Stitcher;
+export default ByteStitcher;

@@ -1,7 +1,7 @@
-import JSONTextReader from "@src/json/reader.ts";
+import JSONTextReader from "@src/json/json-text-reader.ts";
 import { expect } from "@std/expect";
 
-Deno.test("[unit] reader", async ( test ) => {
+Deno.test("[unit] json-text-reader", async ( test ) => {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
 

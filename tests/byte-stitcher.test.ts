@@ -1,19 +1,19 @@
-import Stitcher from "@src/modules/stitcher.ts";
+import ByteStitcher from "@src/modules/byte-stitcher.ts";
 import { expect } from "@std/expect";
 
-Deno.test("[unit] stitcher", async ( test ) => {
+Deno.test("[unit] byte-stitcher", async ( test ) => {
   await test.step("[scenario] initial state and lifecycle", async ( test ) => {
     const encoder = new TextEncoder();
 
     await test.step("[case] should initialize with empty state", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
 
       expect( stitcher.bytes ).toEqual( new Uint8Array( 0 ) );
       expect( stitcher.bytes.length ).toBe( 0 );
     });
 
     await test.step("[case] should reset state and release current byte view", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
 
       stitcher.stitch( encoder.encode( "hello" ), 0 );
       stitcher.stitch( encoder.encode( "world" ), 3 );
@@ -27,7 +27,7 @@ Deno.test("[unit] stitcher", async ( test ) => {
     });
 
     await test.step("[case] should throw RangeError when consumed count is out of bounds", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
 
       stitcher.stitch( encoder.encode( "hello" ), 0 );
 
@@ -43,7 +43,7 @@ Deno.test("[unit] stitcher", async ( test ) => {
     const encoder = new TextEncoder();
 
     await test.step("[case] should adopt incoming chunk directly when retained bytes are zero", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
       const first = encoder.encode( "abcd" );
       const second = encoder.encode( "efghij" );
 
@@ -61,7 +61,7 @@ Deno.test("[unit] stitcher", async ( test ) => {
     });
 
     await test.step("[case] should allocate owned buffer when unowned bytes are partially retained", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
       const first = encoder.encode( "abcd" );
       const second = encoder.encode( "efgh" );
 
@@ -75,7 +75,7 @@ Deno.test("[unit] stitcher", async ( test ) => {
     });
 
     await test.step("[case] should compact in-place when owned capacity is sufficient", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
 
       stitcher.stitch( encoder.encode( "abcd" ), 0 );
       stitcher.stitch( encoder.encode( "efgh" ), 2 );
@@ -98,7 +98,7 @@ Deno.test("[unit] stitcher", async ( test ) => {
     });
 
     await test.step("[case] should grow owned buffer by doubling capacity when required exceeds capacity", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
 
       stitcher.stitch( encoder.encode( "abcd" ), 0 );
       stitcher.stitch( encoder.encode( "efgh" ), 2 );
@@ -122,7 +122,7 @@ Deno.test("[unit] stitcher", async ( test ) => {
     });
 
     await test.step("[case] should grow owned buffer to required size when required exceeds doubled capacity", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
 
       stitcher.stitch( encoder.encode( "ab" ), 0 );
       stitcher.stitch( encoder.encode( "cde" ), 1 );
@@ -137,7 +137,7 @@ Deno.test("[unit] stitcher", async ( test ) => {
     });
 
     await test.step("[case] should avoid allocation when stitching an empty chunk onto retained bytes", () => {
-      const stitcher = new Stitcher();
+      const stitcher = new ByteStitcher();
       const first = encoder.encode( "abcdef" );
 
       stitcher.stitch( first, 0 );
