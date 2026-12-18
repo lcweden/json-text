@@ -26,9 +26,6 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
       expect( () => new JSONTextReader( { uniqueNames: 1 as unknown as boolean } ) )
         .toThrow( TypeError );
 
-      expect( () => new JSONTextReader( { validateUTF8: 1 as unknown as boolean } ) )
-        .toThrow( TypeError );
-
       expect( () => new JSONTextReader( { maxDepth: "10" as unknown as number } ) )
         .toThrow( TypeError );
     });
@@ -55,20 +52,23 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
       expect( Array.from( reader ).length ).toBe( 9 );
     });
 
-    await test.step("[case] should enforce validateUTF8 option", () => {
-      const chunk = new Uint8Array( [ 0x22, 0xFF, 0x22 ] );
-      let reader = new JSONTextReader();
+    await test.step("[case] should strictly reject invalid UTF-8 in values and property names", () => {
+      const invalidValue = new Uint8Array( [ 0x22, 0xFF, 0x22 ] );
+      const reader = new JSONTextReader();
 
-      reader.push( chunk );
+      reader.push( invalidValue );
       reader.close();
 
       expect( () => reader.readToken() ).toThrow( TypeError );
 
-      reader = new JSONTextReader( { validateUTF8: false } );
-      reader.push( chunk );
-      reader.close();
+      const invalidName = new Uint8Array( [ 0x7B, 0x22, 0xFF, 0x22, 0x3A, 0x31, 0x7D ] );
+      const laxNames = new JSONTextReader( { uniqueNames: false } );
 
-      expect( reader.readToken() ).toEqual( chunk );
+      laxNames.push( invalidName );
+      laxNames.close();
+      laxNames.readToken();
+
+      expect( () => laxNames.readToken() ).toThrow( TypeError );
     });
 
     await test.step("[case] should enforce maxDepth option on arrays", () => {
@@ -93,6 +93,45 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
 
       expect( () => reader.readToken() ).toThrow( RangeError );
       expect( reader.depth ).toBe( 1 );
+    });
+
+    await test.step("[case] should enforce maxDepth 0 (scalars only)", () => {
+      const reader = new JSONTextReader( { maxDepth: 0 } );
+
+      reader.push( encoder.encode( "[]" ) );
+      reader.close();
+
+      expect( () => reader.readToken() ).toThrow( RangeError );
+      expect( reader.depth ).toBe( 0 );
+
+      reader.reset();
+      reader.push( encoder.encode( "42" ) );
+      reader.close();
+
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "42" );
+      expect( reader.done ).toBe( true );
+    });
+
+    await test.step("[case] should reject UTF-8 BOM and overlong UTF-8 while allowing escaped lone surrogates", () => {
+      const bom = new Uint8Array( [ 0xEF, 0xBB, 0xBF, 0x31 ] );
+      const reader = new JSONTextReader();
+
+      reader.push( bom );
+      reader.close();
+
+      expect( () => reader.readToken() ).toThrow( "Unexpected character" );
+
+      reader.reset();
+      reader.push( new Uint8Array( [ 0x22, 0xC0, 0xAF, 0x22 ] ) );
+      reader.close();
+
+      expect( () => reader.readToken() ).toThrow( TypeError );
+
+      reader.reset();
+      reader.push( encoder.encode( '"\\uD800"' ) );
+      reader.close();
+
+      expect( decoder.decode( reader.readToken()! ) ).toBe( '"\\uD800"' );
     });
   });
 
@@ -181,6 +220,22 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
       expect( tokens ).toEqual( [ "{", '"a"', ":", "[", "1", "]", "}" ] );
       expect( reader.done ).toBe( true );
       expect( reader.depth ).toBe( 0 );
+    });
+
+    await test.step("[case] should return an IterableIterator from Symbol.iterator", () => {
+      const reader = new JSONTextReader();
+
+      reader.push( encoder.encode( "[1,2]" ) );
+      reader.close();
+
+      const iterator = reader[Symbol.iterator]();
+      const tokens: string[] = [];
+
+      for ( const token of iterator ) {
+        tokens.push( decoder.decode( token ) );
+      }
+
+      expect( tokens ).toEqual( [ "[", "1", ",", "2", "]" ] );
     });
 
     await test.step("[case] should return undefined when token is incomplete and not closed", () => {
@@ -277,7 +332,7 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
       }
     });
 
-    await test.step("[case] should prioritize grammar errors over invalid UTF-8 in strings", () => {
+    await test.step("[case] should prioritize grammar errors over lexer and UTF-8 errors on primitives", () => {
       const invalidStringInArray = new Uint8Array( [ 0x5B, 0x31, 0x20, 0x22, 0xFF, 0x22, 0x5D ] );
       const reader = new JSONTextReader();
 
@@ -288,6 +343,45 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
 
       expect( () => reader.readToken() )
         .toThrow( "Expected ',' or ']' after array element" );
+
+      reader.reset();
+      reader.push( encoder.encode( "{123" ) );
+      reader.readToken();
+
+      expect( () => reader.readToken() ).toThrow( "Expected property name or '}'" );
+
+      reader.reset();
+      reader.push( encoder.encode( "{01}" ) );
+      reader.close();
+      reader.readToken();
+
+      expect( () => reader.readToken() ).toThrow( "Expected property name or '}'" );
+
+      reader.reset();
+      reader.push( encoder.encode( '[1 "unterminated' ) );
+      reader.readToken();
+      reader.readToken();
+
+      expect( () => reader.readToken() )
+        .toThrow( "Expected ',' or ']' after array element" );
+
+      reader.reset();
+      reader.push( encoder.encode( "{tru" ) );
+      reader.readToken();
+
+      expect( () => reader.readToken() ).toThrow( "Expected property name or '}'" );
+
+      reader.reset();
+      reader.push( encoder.encode( "{fal" ) );
+      reader.readToken();
+
+      expect( () => reader.readToken() ).toThrow( "Expected property name or '}'" );
+
+      reader.reset();
+      reader.push( encoder.encode( "{nul" ) );
+      reader.readToken();
+
+      expect( () => reader.readToken() ).toThrow( "Expected property name or '}'" );
     });
   });
 
@@ -342,6 +436,68 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
       expect( decoder.decode( reader.readValue()! ) ).toBe( "[1,2]" );
     });
 
+    await test.step("[case] should resume skipValue across chunks", () => {
+      const reader = new JSONTextReader();
+
+      reader.push( encoder.encode( '[{"a":[1,' ) );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "[" );
+      expect( reader.skipValue() ).toBe( false );
+
+      reader.push( encoder.encode( "2]},3]" ) );
+      reader.close();
+
+      expect( reader.skipValue() ).toBe( true );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "," );
+      expect( decoder.decode( reader.readValue()! ) ).toBe( "3" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "]" );
+      expect( reader.done ).toBe( true );
+    });
+
+    await test.step("[case] should not leak anchor or target when interleaving readValue, skipValue, and readToken", () => {
+      const reader = new JSONTextReader();
+
+      // Interleave: readValue() suspended -> skipValue() finishes -> next readValue()
+      reader.push( encoder.encode( "[[1," ) );
+      reader.readToken();
+      expect( reader.readValue() ).toBeUndefined();
+
+      reader.push( encoder.encode( "2],[3]]" ) );
+      reader.close();
+      expect( reader.skipValue() ).toBe( true );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "," );
+      expect( decoder.decode( reader.readValue()! ) ).toBe( "[3]" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "]" );
+      expect( reader.done ).toBe( true );
+
+      // Interleave: skipValue() suspended -> readToken() finishes -> next readValue()
+      reader.reset();
+      reader.push( encoder.encode( "[[1," ) );
+      reader.readToken();
+      expect( reader.skipValue() ).toBe( false );
+
+      reader.push( encoder.encode( "2],[3]]" ) );
+      reader.close();
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "2" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "]" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "," );
+      expect( decoder.decode( reader.readValue()! ) ).toBe( "[3]" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "]" );
+      expect( reader.done ).toBe( true );
+
+      // Interleave: skipValue() suspended -> readValue() starts fresh on next value
+      reader.reset();
+      reader.push( encoder.encode( "[[1," ) );
+      reader.readToken();
+      expect( reader.skipValue() ).toBe( false );
+
+      reader.push( encoder.encode( "2]]" ) );
+      reader.close();
+      expect( decoder.decode( reader.readValue()! ) ).toBe( "2" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "]" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "]" );
+      expect( reader.done ).toBe( true );
+    });
+
     await test.step("[case] should throw SyntaxError when called in non-value grammar positions", () => {
       const reader = new JSONTextReader();
 
@@ -393,6 +549,28 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
 
       expect( decoder.decode( reader.readToken()! ) ).toBe( "123" );
       expect( reader.done ).toBe( true );
+    });
+
+    await test.step("[case] should handle numbers split across chunks and terminated by delimiters", () => {
+      const reader = new JSONTextReader();
+
+      reader.push( encoder.encode( "0" ) );
+      expect( reader.readToken() ).toBeUndefined();
+
+      reader.push( encoder.encode( "1" ) );
+      expect( () => reader.readToken() ).toThrow( "Unexpected non-digit" );
+
+      reader.reset();
+      reader.push( encoder.encode( "[1." ) );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "[" );
+      expect( reader.readToken() ).toBeUndefined();
+
+      reader.push( encoder.encode( "5e+" ) );
+      expect( reader.readToken() ).toBeUndefined();
+
+      reader.push( encoder.encode( "2," ) );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "1.5e+2" );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "," );
     });
 
     await test.step("[case] should throw Error when pushing to a closed reader", () => {

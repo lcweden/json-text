@@ -132,5 +132,21 @@ Deno.test("[unit] json-name-scope", async ( test ) => {
 
       expect( tracker.depth ).toBe( 0 );
     });
+
+    await test.step("[case] should handle prototype-like and empty property names safely", () => {
+      const scope = new JSONNameScope();
+
+      scope.push();
+      scope.add( "__proto__" );
+      scope.add( "constructor" );
+      scope.add( "toString" );
+      scope.add( "" );
+
+      expect( () => scope.add( "__proto__" ) )
+        .toThrow( "Duplicate object name __proto__" );
+
+      expect( () => scope.add( "" ) )
+        .toThrow( "Duplicate object name " );
+    });
   });
 });

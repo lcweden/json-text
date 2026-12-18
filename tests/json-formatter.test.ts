@@ -32,9 +32,28 @@ Deno.test("[unit] json-formatter", async ( test ) => {
       expect( () => new JSONFormatter( { space: -1 } ) ).toThrow( RangeError );
       expect( () => new JSONFormatter( { space: 1.5 } ) ).toThrow( RangeError );
       expect( () => new JSONFormatter( { space: NaN } ) ).toThrow( RangeError );
+      expect( () => new JSONFormatter( { space: Infinity } ) ).toThrow( RangeError );
+      expect( () => new JSONFormatter( { space: 11 } ) )
+        .toThrow( "Invalid space: must be an integer between 0 and 10" );
+
+      expect( () => new JSONFormatter( { space: " ".repeat( 11 ) } ) )
+        .toThrow( "Invalid space: length must not exceed 10" );
+      expect( () => new JSONFormatter( { space: "\t".repeat( 11 ) } ) )
+        .toThrow( "Invalid space: length must not exceed 10" );
 
       expect( () => new JSONFormatter( { space: "  x" } ) ).toThrow( SyntaxError );
       expect( () => new JSONFormatter( { space: "\n" } ) ).toThrow( SyntaxError );
+    });
+
+    await test.step("[case] should accept boundary space values of 10 and 10-character strings", () => {
+      const numeric = new JSONFormatter( { space: 10 } );
+      const textual = new JSONFormatter( { space: " \t".repeat( 5 ) } );
+
+      numeric.beforeBegin( 0 );
+      textual.beforeBegin( 0 );
+
+      expect( decoder.decode( numeric.beforeValue( 1 ) ) ).toBe( "\n" + " ".repeat( 10 ) );
+      expect( decoder.decode( textual.beforeValue( 1 ) ) ).toBe( "\n" + " \t".repeat( 5 ) );
     });
   });
 
@@ -109,6 +128,36 @@ Deno.test("[unit] json-formatter", async ( test ) => {
       expect( formatter.beforeBegin( 0 ) ).toEqual( new Uint8Array( 0 ) );
       expect( decoder.decode( formatter.beforeValue( 1 ) ) ).toBe( "\r\n\t" );
       expect( decoder.decode( formatter.beforeEnd( 0 ) ) ).toBe( "\r\n" );
+    });
+
+    await test.step("[case] should grow cache exponentially and remain aligned across deep nesting", () => {
+      const formatter = new JSONFormatter( { space: 2 } );
+
+      formatter.beforeBegin( 0 );
+      expect( decoder.decode( formatter.beforeValue( 1 ) ) ).toBe( "\n  " );
+
+      formatter.afterValueSeparator();
+      const depth2 = formatter.beforeValue( 2 );
+
+      formatter.afterValueSeparator();
+      const depth3 = formatter.beforeValue( 3 );
+
+      expect( decoder.decode( depth2 ) ).toBe( "\n    " );
+      expect( decoder.decode( depth3 ) ).toBe( "\n      " );
+      expect( depth3.buffer ).toBe( depth2.buffer );
+
+      const crlf = new JSONFormatter( { newline: "\r\n", space: " \t " } );
+
+      for ( let depth = 1; depth <= 32; depth++ ) {
+        crlf.afterValueSeparator();
+
+        expect( decoder.decode( crlf.beforeValue( depth ) ) )
+          .toBe( "\r\n" + " \t ".repeat( depth ) );
+      }
+
+      expect( decoder.decode( crlf.beforeEnd( 40 ) ) )
+        .toBe( "\r\n" + " \t ".repeat( 40 ) );
+      expect( decoder.decode( crlf.beforeEnd( 0 ) ) ).toBe( "\r\n" );
     });
 
     await test.step("[case] should reset pending state", () => {

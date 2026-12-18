@@ -36,8 +36,9 @@ type JSONTextWriterOptions = {
 
   /**
    * Indentation unit per nesting level when formatting across multiple lines.
-   * Pass a non-negative integer for space count, or a string consisting only of
-   * spaces (`0x20`) and horizontal tabs (`0x09`). Empty string or `0` disables multiline indentation.
+   * Pass an integer between `0` and `10` for space count, or a string of up to 10 characters
+   * consisting only of spaces (`0x20`) and horizontal tabs (`0x09`). Empty string or `0` disables
+   * multiline indentation.
    *
    * @default ""
    */
@@ -63,13 +64,6 @@ type JSONTextWriterOptions = {
    * @default true
    */
   uniqueNames?: boolean;
-
-  /**
-   * Whether to validate UTF-8 byte sequences in JSON strings.
-   *
-   * @default true
-   */
-  validateUTF8?: boolean;
 };
 
 /**
@@ -138,30 +132,18 @@ class JSONTextWriter {
    *
    * @param options Optional writer configuration options.
    * @throws {TypeError} If `options` is not an object or any option has an invalid type.
-   * @throws {RangeError} If `maxDepth`, `newline`, or numeric `space` has an invalid value.
+   * @throws {RangeError} If `maxDepth`, `newline`, or `space` has an invalid value.
    * @throws {SyntaxError} If string `space` contains characters other than spaces (`0x20`) or tabs (`0x09`).
    */
   constructor( options?: JSONTextWriterOptions ) {
-    let fatal = true;
-
-    if ( options !== undefined ) {
-      if ( typeof options !== "object" || options === null ) {
-        throw new TypeError( "options must be an object" );
-      }
-
-      if ( options.validateUTF8 !== undefined ) {
-        if ( typeof options.validateUTF8 !== "boolean" ) {
-          throw new TypeError( "validateUTF8 must be a boolean" );
-        }
-
-        fatal = options.validateUTF8;
-      }
+    if ( options !== undefined && ( typeof options !== "object" || options === null ) ) {
+      throw new TypeError( "options must be an object" );
     }
 
     this.#buffer = new ByteBuffer( 1024 );
     this.#closed = false;
     this.#consumed = 0;
-    this.#decoder = new TextDecoder( "utf-8", { fatal } );
+    this.#decoder = new TextDecoder( "utf-8", { fatal: true } );
     this.#formatter = new JSONFormatter( options );
     this.#grammar = new JSONGrammar( options );
     this.#lexer = new JSONLexer();
@@ -236,7 +218,7 @@ class JSONTextWriter {
    * @throws {Error} If the writer has already been closed.
    * @throws {SyntaxError} If `token` is empty, contains multiple tokens, or violates JSON syntax or grammar.
    * @throws {RangeError} If the maximum nesting depth is exceeded.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
+   * @throws {TypeError} If invalid UTF-8 is encountered.
    */
   writeToken( token: Uint8Array ): void {
     if ( this.#closed ) {
@@ -266,6 +248,10 @@ class JSONTextWriter {
         break;
       }
       case 0x22 /* " */: {
+        if ( !this.#grammar.expectsName() ) {
+          this.#grammar.assertCanBeginValue();
+        }
+
         this.#lexer.reset();
 
         const consumed = this.#lexer.consumeString( token, start );
@@ -293,6 +279,8 @@ class JSONTextWriter {
       case 0x37 /* 7 */:
       case 0x38 /* 8 */:
       case 0x39 /* 9 */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeNumber( token, start );
 
         if ( consumed === 0 ) {
@@ -308,6 +296,8 @@ class JSONTextWriter {
         break;
       }
       case 0x74 /* t */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeTrue( token, start );
 
         if ( consumed <= 0 ) {
@@ -319,6 +309,8 @@ class JSONTextWriter {
         break;
       }
       case 0x66 /* f */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeFalse( token, start );
 
         if ( consumed <= 0 ) {
@@ -330,6 +322,8 @@ class JSONTextWriter {
         break;
       }
       case 0x6E /* n */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeNull( token, start );
 
         if ( consumed <= 0 ) {
@@ -403,17 +397,16 @@ class JSONTextWriter {
 
         if ( this.#grammar.expectsName() ) {
           const decoded = this.#decoder.decode( bytes );
-          const name = JSON.parse( decoded );
 
-          this.#scope.add( name );
-          this.#grammar.stepName();
-        } else {
-          this.#grammar.assertCanBeginValue();
+          if ( this.#scope.uniqueNames ) {
+            const name = JSON.parse( decoded );
 
-          if ( this.#decoder.fatal ) {
-            this.#decoder.decode( bytes );
+            this.#scope.add( name );
           }
 
+          this.#grammar.stepName();
+        } else {
+          this.#decoder.decode( bytes );
           this.#grammar.stepValue();
         }
 
@@ -461,7 +454,7 @@ class JSONTextWriter {
    * @throws {Error} If the writer has already been closed.
    * @throws {SyntaxError} If a value is not expected at the current grammar position or `value` is invalid.
    * @throws {RangeError} If the combined nesting depth exceeds `maxDepth`.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
+   * @throws {TypeError} If invalid UTF-8 is encountered.
    */
   writeValue( value: Uint8Array ): void {
     if ( this.#closed ) {
@@ -472,8 +465,7 @@ class JSONTextWriter {
 
     const maxDepth = this.#grammar.maxDepth - this.#grammar.depth;
     const uniqueNames = this.#scope.uniqueNames;
-    const validateUTF8 = this.#decoder.fatal;
-    const reader = new JSONTextReader( { maxDepth, uniqueNames, validateUTF8 } );
+    const reader = new JSONTextReader( { maxDepth, uniqueNames } );
 
     reader.push( value );
     reader.close();

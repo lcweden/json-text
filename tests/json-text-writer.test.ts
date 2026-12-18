@@ -39,9 +39,6 @@ Deno.test("[unit] json-text-writer", async ( test ) => {
 
       expect( () => new JSONTextWriter( { uniqueNames: 1 as unknown as boolean } ) )
         .toThrow( TypeError );
-
-      expect( () => new JSONTextWriter( { validateUTF8: 1 as unknown as boolean } ) )
-        .toThrow( TypeError );
     });
 
     await test.step("[case] should throw RangeError or SyntaxError on invalid option values", () => {
@@ -52,6 +49,8 @@ Deno.test("[unit] json-text-writer", async ( test ) => {
         .toThrow( RangeError );
       expect( () => new JSONTextWriter( { space: -1 } ) ).toThrow( RangeError );
       expect( () => new JSONTextWriter( { space: 1.5 } ) ).toThrow( RangeError );
+      expect( () => new JSONTextWriter( { space: 11 } ) ).toThrow( RangeError );
+      expect( () => new JSONTextWriter( { space: " ".repeat( 11 ) } ) ).toThrow( RangeError );
       expect( () => new JSONTextWriter( { space: "  x" } ) ).toThrow( SyntaxError );
       expect( () => new JSONTextWriter( { space: "\n" } ) ).toThrow( SyntaxError );
     });
@@ -75,17 +74,17 @@ Deno.test("[unit] json-text-writer", async ( test ) => {
       expect( decoder.decode( lax.pull() ) ).toBe( '{"a":1,"a":2}' );
     });
 
-    await test.step("[case] should enforce validateUTF8 option", () => {
+    await test.step("[case] should strictly reject invalid UTF-8 in values and property names", () => {
       const invalidUTF8 = new Uint8Array( [ 0x22, 0xFF, 0x22 ] );
-      const strict = new JSONTextWriter();
+      const writer = new JSONTextWriter();
 
-      expect( () => strict.writeToken( invalidUTF8 ) ).toThrow( TypeError );
+      expect( () => writer.writeToken( invalidUTF8 ) ).toThrow( TypeError );
 
-      const lax = new JSONTextWriter( { validateUTF8: false } );
+      const laxNames = new JSONTextWriter( { uniqueNames: false } );
 
-      lax.writeToken( invalidUTF8 );
+      laxNames.writeToken( encoder.encode( "{" ) );
 
-      expect( lax.pull() ).toEqual( invalidUTF8 );
+      expect( () => laxNames.writeToken( invalidUTF8 ) ).toThrow( TypeError );
     });
 
     await test.step("[case] should enforce maxDepth atomically and prioritize syntax errors", () => {
@@ -196,7 +195,7 @@ Deno.test("[unit] json-text-writer", async ( test ) => {
         .toThrow( "Unexpected non-whitespace character after JSON data" );
     });
 
-    await test.step("[case] should prioritize grammar errors over invalid UTF-8 in strings", () => {
+    await test.step("[case] should prioritize grammar errors over lexer and UTF-8 errors on primitives", () => {
       const invalidUTF8 = new Uint8Array( [ 0x22, 0xFF, 0x22 ] );
       const writer = new JSONTextWriter();
 
@@ -205,6 +204,24 @@ Deno.test("[unit] json-text-writer", async ( test ) => {
 
       expect( () => writer.writeToken( invalidUTF8 ) )
         .toThrow( "Expected ',' or ']' after array element" );
+
+      expect( () => writer.writeToken( encoder.encode( '"\n"' ) ) )
+        .toThrow( "Expected ',' or ']' after array element" );
+
+      writer.reset();
+      writer.writeToken( encoder.encode( "{" ) );
+
+      expect( () => writer.writeToken( encoder.encode( "01" ) ) )
+        .toThrow( "Expected property name or '}'" );
+
+      expect( () => writer.writeToken( encoder.encode( "tru" ) ) )
+        .toThrow( "Expected property name or '}'" );
+
+      expect( () => writer.writeToken( encoder.encode( "fal" ) ) )
+        .toThrow( "Expected property name or '}'" );
+
+      expect( () => writer.writeToken( encoder.encode( "nul" ) ) )
+        .toThrow( "Expected property name or '}'" );
     });
   });
 

@@ -18,8 +18,9 @@ type JSONFormatterOptions = {
 
   /**
    * Indentation unit per nesting level when formatting across multiple lines.
-   * Pass a non-negative integer for space count, or a string consisting only of
-   * spaces (`0x20`) and horizontal tabs (`0x09`). Empty string or `0` disables multiline indentation.
+   * Pass an integer between `0` and `10` for space count, or a string of up to 10 characters
+   * consisting only of spaces (`0x20`) and horizontal tabs (`0x09`). Empty string or `0` disables
+   * multiline indentation.
    *
    * @default ""
    */
@@ -84,7 +85,7 @@ class JSONFormatter {
    *
    * @param options Optional formatter configuration options.
    * @throws {TypeError} If `options` is not an object or any option has an invalid type.
-   * @throws {RangeError} If `newline` is unsupported or numeric `space` is not a non-negative integer.
+   * @throws {RangeError} If `newline` is unsupported, numeric `space` is not an integer between `0` and `10`, or string `space` exceeds 10 characters.
    * @throws {SyntaxError} If string `space` contains characters other than spaces (`0x20`) or tabs (`0x09`).
    */
   constructor( options?: JSONFormatterOptions ) {
@@ -113,8 +114,8 @@ class JSONFormatter {
 
       if ( options.space !== undefined ) {
         if ( typeof options.space === "number" ) {
-          if ( !Number.isInteger( options.space ) || options.space < 0 ) {
-            throw new RangeError( "Invalid space: must be a non-negative integer" );
+          if ( !Number.isInteger( options.space ) || options.space < 0 || options.space > 10 ) {
+            throw new RangeError( "Invalid space: must be an integer between 0 and 10" );
           }
 
           if ( options.space > 0 ) {
@@ -122,6 +123,10 @@ class JSONFormatter {
             multiline = true;
           }
         } else if ( typeof options.space === "string" ) {
+          if ( options.space.length > 10 ) {
+            throw new RangeError( "Invalid space: length must not exceed 10" );
+          }
+
           if ( options.space.length > 0 ) {
             const bytes = new Uint8Array( options.space.length );
 
@@ -224,11 +229,15 @@ class JSONFormatter {
     const required = this.#base + depth * this.#indent.length;
 
     if ( required > this.#cache.length ) {
-      const next = new Uint8Array( required );
+      const unit = this.#indent.length;
+      const min = Math.max( required, this.#cache.length * 2 );
+      const levels = Math.ceil( ( min - this.#base ) / unit );
+      const capacity = this.#base + levels * unit;
+      const next = new Uint8Array( capacity );
 
       next.set( this.#cache, 0 );
 
-      for ( let offset = this.#cache.length; offset < required; offset += this.#indent.length ) {
+      for ( let offset = this.#cache.length; offset < capacity; offset += unit ) {
         next.set( this.#indent, offset );
       }
 
@@ -257,11 +266,15 @@ class JSONFormatter {
       const required = this.#base + depth * this.#indent.length;
 
       if ( required > this.#cache.length ) {
-        const next = new Uint8Array( required );
+        const unit = this.#indent.length;
+        const min = Math.max( required, this.#cache.length * 2 );
+        const levels = Math.ceil( ( min - this.#base ) / unit );
+        const capacity = this.#base + levels * unit;
+        const next = new Uint8Array( capacity );
 
         next.set( this.#cache, 0 );
 
-        for ( let offset = this.#cache.length; offset < required; offset += this.#indent.length ) {
+        for ( let offset = this.#cache.length; offset < capacity; offset += unit ) {
           next.set( this.#indent, offset );
         }
 

@@ -300,6 +300,14 @@ Deno.test("[unit] json-lexer", async ( test ) => {
       expect( lexer.consumeString( encoder.encode( `"\\u-123"` ), 0 ) ).toBe( -1 );
       expect( lexer.consumeString( encoder.encode( `"\\uZ` ), 0 ) ).toBe( -1 );
       expect( lexer.consumeString( encoder.encode( `"\\u12G` ), 0 ) ).toBe( -1 );
+      expect( lexer.consumeString( new Uint8Array( [ 0x22, 0x5C, 0x6E, 0x1F, 0x22 ] ), 0 ) )
+        .toBe( -1 );
+    });
+
+    await test.step("[case] should allow unescaped 0x7F (DEL) per RFC 8259", () => {
+      lexer.reset();
+
+      expect( lexer.consumeString( new Uint8Array( [ 0x22, 0x7F, 0x22 ] ), 0 ) ).toBe( 3 );
     });
 
     await test.step("[case] should handle stream truncation and atomic resumption across chunks", () => {
@@ -322,6 +330,11 @@ Deno.test("[unit] json-lexer", async ( test ) => {
 
       expect( lexer.consumeString( encoder.encode( `"baz\\u12` ), 0 ) ).toBe( 0 );
       expect( lexer.consumeString( encoder.encode( `"baz\\u1234"` ), 0 ) ).toBe( 11 );
+
+      lexer.reset();
+
+      expect( lexer.consumeString( encoder.encode( `"qux\\u12` ), 0 ) ).toBe( 0 );
+      expect( lexer.consumeString( encoder.encode( `"qux\\u12ZZ"` ), 0 ) ).toBe( -1 );
     });
 
     await test.step("[case] should consume string precisely and stop before trailing characters", () => {

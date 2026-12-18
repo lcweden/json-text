@@ -21,13 +21,6 @@ type JSONTextReaderOptions = {
    * @default true
    */
   uniqueNames?: boolean;
-
-  /**
-   * Whether to validate UTF-8 byte sequences in JSON strings.
-   *
-   * @default true
-   */
-  validateUTF8?: boolean;
 };
 
 /**
@@ -85,9 +78,19 @@ class JSONTextReader {
   #position: number;
 
   /**
+   * Whether `skipValue()` is currently being invoked internally by `readValue()`.
+   */
+  #reading: boolean;
+
+  /**
    * The object property name uniqueness scope guard.
    */
   #scope: JSONNameScope;
+
+  /**
+   * Whether `readToken()` is currently being invoked internally by `skipValue()`.
+   */
+  #skipping: boolean;
 
   /**
    * The byte chunk stitcher managing the active byte view.
@@ -107,30 +110,22 @@ class JSONTextReader {
    * @throws {RangeError} If `maxDepth` is not a non-negative integer.
    */
   constructor( options?: JSONTextReaderOptions ) {
-    let fatal = true;
-
     if ( options !== undefined ) {
       if ( typeof options !== "object" || options === null ) {
         throw new TypeError( "options must be an object" );
-      }
-
-      if ( options.validateUTF8 !== undefined ) {
-        if ( typeof options.validateUTF8 !== "boolean" ) {
-          throw new TypeError( "validateUTF8 must be a boolean" );
-        }
-
-        fatal = options.validateUTF8;
       }
     }
 
     this.#anchor = -1;
     this.#closed = false;
     this.#consumed = 0;
-    this.#decoder = new TextDecoder( "utf-8", { fatal } );
+    this.#decoder = new TextDecoder( "utf-8", { fatal: true } );
     this.#grammar = new JSONGrammar( options );
     this.#lexer = new JSONLexer();
     this.#position = 0;
+    this.#reading = false;
     this.#scope = new JSONNameScope( options );
+    this.#skipping = false;
     this.#stitcher = new ByteStitcher();
     this.#target = -1;
   }
@@ -239,12 +234,20 @@ class JSONTextReader {
    * and must be consumed via {@link readToken} before calling {@link readValue}
    * or {@link skipValue}.
    *
-   * @returns A `Uint8Array` view of the token, or `undefined` if more input is needed or parsing is complete.
+   * The returned `Uint8Array` is a zero-copy view into the internal buffer and is
+   * valid only until the next {@link push} or {@link reset} call.
+   *
+   * @returns A zero-copy `Uint8Array` view of the token, or `undefined` if more input is needed or parsing is complete.
    * @throws {SyntaxError} If invalid JSON syntax, duplicate names, or unexpected EOF is encountered.
    * @throws {RangeError} If the maximum nesting depth is exceeded.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
+   * @throws {TypeError} If invalid UTF-8 is encountered.
    */
   readToken(): Uint8Array | undefined {
+    if ( !this.#skipping ) {
+      this.#anchor = -1;
+      this.#target = -1;
+    }
+
     const view = this.#stitcher.bytes;
 
     this.#position = JSONLexer.skipWhitespace( view, this.#position );
@@ -313,6 +316,10 @@ class JSONTextReader {
         return view.subarray( start, end );
       }
       case 0x22 /* " */: {
+        if ( !this.#grammar.expectsName() ) {
+          this.#grammar.assertCanBeginValue();
+        }
+
         const consumed = this.#lexer.consumeString( view, this.#position );
 
         if ( consumed === 0 ) {
@@ -331,17 +338,16 @@ class JSONTextReader {
 
         if ( this.#grammar.expectsName() ) {
           const decoded = this.#decoder.decode( bytes );
-          const name = JSON.parse( decoded );
 
-          this.#scope.add( name );
-          this.#grammar.stepName();
-        } else {
-          this.#grammar.assertCanBeginValue();
+          if ( this.#scope.uniqueNames ) {
+            const name = JSON.parse( decoded );
 
-          if ( this.#decoder.fatal ) {
-            this.#decoder.decode( bytes );
+            this.#scope.add( name );
           }
 
+          this.#grammar.stepName();
+        } else {
+          this.#decoder.decode( bytes );
           this.#grammar.stepValue();
         }
 
@@ -360,6 +366,8 @@ class JSONTextReader {
       case 0x37 /* 7 */:
       case 0x38 /* 8 */:
       case 0x39 /* 9 */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeNumber( view, this.#position );
 
         if ( consumed === 0 ) {
@@ -387,6 +395,8 @@ class JSONTextReader {
         return bytes;
       }
       case 0x74 /* t */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeTrue( view, this.#position );
 
         if ( consumed === 0 ) {
@@ -410,6 +420,8 @@ class JSONTextReader {
         return bytes;
       }
       case 0x66 /* f */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeFalse( view, this.#position );
 
         if ( consumed === 0 ) {
@@ -433,6 +445,8 @@ class JSONTextReader {
         return bytes;
       }
       case 0x6E /* n */: {
+        this.#grammar.assertCanBeginValue();
+
         const consumed = this.#lexer.consumeNull( view, this.#position );
 
         if ( consumed === 0 ) {
@@ -464,19 +478,26 @@ class JSONTextReader {
   /**
    * Consume and return the raw UTF-8 bytes of the next complete JSON value.
    *
-   * @returns A `Uint8Array` view of the complete value, or `undefined` if more input is needed.
+   * The returned `Uint8Array` is a zero-copy view into the internal buffer and is
+   * valid only until the next {@link push} or {@link reset} call.
+   *
+   * @returns A zero-copy `Uint8Array` view of the complete value, or `undefined` if more input is needed.
    * @throws {SyntaxError} If a value is not expected at the current position or contains invalid JSON.
    * @throws {RangeError} If the maximum nesting depth is exceeded.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
+   * @throws {TypeError} If invalid UTF-8 is encountered.
    */
   readValue(): Uint8Array | undefined {
     if ( this.#anchor < 0 ) {
+      this.#target = -1;
+
       if ( this.peekKind() === undefined ) {
         return undefined;
       }
 
       this.#anchor = this.#position;
     }
+
+    this.#reading = true;
 
     try {
       if ( !this.skipValue() ) {
@@ -486,6 +507,8 @@ class JSONTextReader {
       this.#anchor = -1;
 
       throw error;
+    } finally {
+      this.#reading = false;
     }
 
     const start = this.#anchor;
@@ -505,7 +528,9 @@ class JSONTextReader {
     this.#grammar.reset();
     this.#lexer.reset();
     this.#position = 0;
+    this.#reading = false;
     this.#scope.reset();
+    this.#skipping = false;
     this.#stitcher.reset();
     this.#target = -1;
   }
@@ -516,41 +541,47 @@ class JSONTextReader {
    * @returns `true` if the complete value was skipped, or `false` if more input is needed.
    * @throws {SyntaxError} If a value is not expected at the current position or contains invalid JSON.
    * @throws {RangeError} If the maximum nesting depth is exceeded.
-   * @throws {TypeError} If invalid UTF-8 is encountered when `validateUTF8` is `true`.
+   * @throws {TypeError} If invalid UTF-8 is encountered.
    */
   skipValue(): boolean {
-    if ( this.#target < 0 ) {
-      const kind = this.peekKind();
-
-      if ( kind === undefined ) {
-        return false;
-      }
-
-      this.#grammar.assertCanBeginValue();
-
-      if (
-        kind === "end-array" ||
-        kind === "end-object" ||
-        kind === "name-separator" ||
-        kind === "value-separator"
-      ) {
-        throw new SyntaxError( "Unexpected character" );
-      }
-
-      const depth = this.#grammar.depth;
-
-      if ( !this.readToken() ) {
-        return false;
-      }
-
-      if ( this.#grammar.depth === depth ) {
-        return true;
-      }
-
-      this.#target = depth;
+    if ( !this.#reading ) {
+      this.#anchor = -1;
     }
 
+    this.#skipping = true;
+
     try {
+      if ( this.#target < 0 ) {
+        const kind = this.peekKind();
+
+        if ( kind === undefined ) {
+          return false;
+        }
+
+        this.#grammar.assertCanBeginValue();
+
+        if (
+          kind === "end-array" ||
+          kind === "end-object" ||
+          kind === "name-separator" ||
+          kind === "value-separator"
+        ) {
+          throw new SyntaxError( "Unexpected character" );
+        }
+
+        const depth = this.#grammar.depth;
+
+        if ( !this.readToken() ) {
+          return false;
+        }
+
+        if ( this.#grammar.depth === depth ) {
+          return true;
+        }
+
+        this.#target = depth;
+      }
+
       while ( this.#grammar.depth > this.#target ) {
         if ( !this.readToken() ) {
           return false;
@@ -560,6 +591,8 @@ class JSONTextReader {
       this.#target = -1;
 
       throw error;
+    } finally {
+      this.#skipping = false;
     }
 
     this.#target = -1;
@@ -570,9 +603,12 @@ class JSONTextReader {
   /**
    * Iterate over all remaining tokens currently available in the reader.
    *
-   * @returns An iterator yielding raw UTF-8 `Uint8Array` token views.
+   * Each yielded `Uint8Array` is a zero-copy view into the internal buffer and is
+   * valid only until the next {@link push} or {@link reset} call.
+   *
+   * @returns An iterable iterator yielding raw UTF-8 `Uint8Array` token views.
    */
-  *[Symbol.iterator](): Iterator<Uint8Array> {
+  *[Symbol.iterator](): IterableIterator<Uint8Array> {
     let token: Uint8Array | undefined;
 
     while ( ( token = this.readToken() ) ) {

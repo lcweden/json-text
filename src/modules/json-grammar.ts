@@ -121,7 +121,7 @@ class JSONGrammar {
         throw new SyntaxError( "Expected ',' or ']' after array element" );
       }
     } else if ( this.#state < 0 ) {
-      if ( ~this.#state === 0 ) {
+      if ( this.#state === -1 ) {
         throw new SyntaxError( "Expected property name or '}'" );
       }
 
@@ -252,7 +252,7 @@ class JSONGrammar {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( ~this.#state === 0 || ( ~this.#state & 3 ) === 3 ) {
+    if ( this.#state === -1 || ( ~this.#state & 3 ) === 3 ) {
       this.#state = this.#stack.pop()!;
 
       if ( this.#state === 0 ) {
@@ -324,7 +324,7 @@ class JSONGrammar {
       throw new SyntaxError( "Unexpected character" );
     }
 
-    if ( ~this.#state === 0 ) {
+    if ( this.#state === -1 ) {
       throw new SyntaxError( "Expected property name or '}'" );
     }
 
@@ -383,7 +383,7 @@ class JSONGrammar {
 
       this.#state++;
     } else if ( this.#state < 0 ) {
-      if ( ~this.#state === 0 ) {
+      if ( this.#state === -1 ) {
         throw new SyntaxError( "Expected property name or '}'" );
       }
 
