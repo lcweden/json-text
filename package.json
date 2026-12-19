@@ -1,8 +1,45 @@
 {
   "name": "json-text",
   "version": "0.0.0",
-  "description": "RFC 8259 compliant streaming JSON parser and Web Streams for modern JavaScript",
+  "description": "A state machine for incremental JSON processing.",
   "keywords": ["json", "streaming", "parser", "encoder"],
   "license": "MIT",
-  "type": "module"
+  "homepage": "https://github.com/lcweden/json-text",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lcweden/json-text.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lcweden/json-text/issues"
+  },
+  "author": {
+    "name": "lcweden",
+    "url": "https://github.com/lcweden"
+  },
+  "type": "module",
+  "types": "./dist/src/index.d.ts",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "imports": {
+    "#src/*.ts": {
+      "types": "./dist/src/*.d.ts"
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "test": "deno task test"
+  },
+  "directories": {
+    "test": "tests"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false
 }
