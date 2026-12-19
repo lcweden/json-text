@@ -1,0 +1,65 @@
+name: Bump Version
+
+on:
+  workflow_dispatch:
+    inputs:
+      increment:
+        description: Version increment
+        type: choice
+        required: true
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: lts
+
+      - name: Bump Package Versions
+        env:
+          INCREMENT: ${{ inputs.increment }}
+        run: |
+          deno bump-version "$INCREMENT" --config deno.json
+          deno bump-version "$INCREMENT" --config package.json
+          VERSION="$(deno bump-version --config deno.json)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Setup Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Git Commit
+        run: |
+          BRANCH_NAME="release/v$VERSION"
+          git checkout -b "$BRANCH_NAME"
+          git add deno.json package.json
+          git commit -m "chore: bump version to v$VERSION"
+          git push -u origin "$BRANCH_NAME"
+
+      - name: Pull Request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr create \
+            --title "chore: release v$VERSION" \
+            --body "This pull request bumps the version to v$VERSION." \
+            --head "release/v$VERSION" \
+            --base main

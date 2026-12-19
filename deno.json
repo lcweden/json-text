@@ -1,0 +1,38 @@
+{
+  "name": "@lcweden/json-text",
+  "version": "0.0.0",
+  "license": "MIT",
+  "tasks": {
+    "bench": "deno bench --allow-env --allow-net",
+    "bundle": "deno bundle src/index.ts --minify --outdir dist --platform browser --sourcemap",
+    "check": "deno check && deno fmt --check",
+    "dev": "deno test --watch",
+    "format": "deno fmt",
+    "lint": "deno lint && deno doc --lint src",
+    "test": "deno test --allow-env --allow-net --clean --coverage tests",
+    "transpile": "deno transpile src/index.ts --outdir dist --declaration"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "@std/assert": "jsr:@std/assert",
+    "@std/expect": "jsr:@std/expect",
+    "@std/path": "jsr:@std/path",
+    "@std/tar": "jsr:@std/tar",
+    "@src/": "./src/",
+    "#src/": "./src/"
+  },
+  "fmt": {
+    "indentWidth": 2,
+    "lineWidth": 100,
+    "semiColons": true,
+    "singleQuote": false,
+    "spaceAround": true,
+    "useBraces": "always"
+  },
+  "exclude": ["dist/", "coverage/"],
+  "publish": {
+    "include": ["src/", "README.md", "LICENSE", "deno.json"]
+  }
+}
