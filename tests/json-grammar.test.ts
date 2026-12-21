@@ -450,4 +450,52 @@ Deno.test("[unit] json-grammar", async ( test ) => {
     expect( grammar.depth ).toBe( 0 );
     expect( grammar.done ).toBe( true );
   });
+
+  await test.step("[scenario] stack frame inspection via at()", () => {
+    const grammar = new JSONGrammar();
+
+    expect( grammar.at( 0 ) ).toBeUndefined();
+    expect( grammar.at( -1 ) ).toBeUndefined();
+    expect( grammar.at( 0.5 ) ).toBeUndefined();
+
+    // {"a": [10, {"b": 20}]}
+    grammar.stepBeginObject();
+    expect( grammar.at( 0 ) ).toEqual( { context: "object", index: -1 } );
+    expect( grammar.at( 1 ) ).toBeUndefined();
+
+    grammar.stepName();
+    expect( grammar.at( 0 ) ).toEqual( { context: "object", index: 0 } );
+
+    grammar.stepNameSeparator();
+    expect( grammar.at( 0 ) ).toEqual( { context: "object", index: 0 } );
+
+    grammar.stepBeginArray();
+    expect( grammar.at( 0 ) ).toEqual( { context: "object", index: 0 } );
+    expect( grammar.at( 1 ) ).toEqual( { context: "array", index: -1 } );
+
+    grammar.stepValue();
+    expect( grammar.at( 1 ) ).toEqual( { context: "array", index: 0 } );
+
+    grammar.stepValueSeparator();
+    expect( grammar.at( 1 ) ).toEqual( { context: "array", index: 0 } );
+
+    grammar.stepBeginObject();
+    expect( grammar.at( 0 ) ).toEqual( { context: "object", index: 0 } );
+    expect( grammar.at( 1 ) ).toEqual( { context: "array", index: 1 } );
+    expect( grammar.at( 2 ) ).toEqual( { context: "object", index: -1 } );
+
+    grammar.stepName();
+    grammar.stepNameSeparator();
+    grammar.stepValue();
+    expect( grammar.at( 2 ) ).toEqual( { context: "object", index: 0 } );
+
+    grammar.stepEndObject();
+    expect( grammar.at( 1 ) ).toEqual( { context: "array", index: 1 } );
+
+    grammar.stepEndArray();
+    expect( grammar.at( 0 ) ).toEqual( { context: "object", index: 0 } );
+
+    grammar.stepEndObject();
+    expect( grammar.at( 0 ) ).toBeUndefined();
+  });
 });

@@ -162,6 +162,44 @@ class JSONGrammar {
   }
 
   /**
+   * Get the container context and active zero-based element or member index at the given nesting depth.
+   *
+   * An index of `-1` indicates that the container was opened but no element or property name has been read yet.
+   *
+   * @param level The zero-based nesting level (`0 <= level < depth`).
+   * @returns The container context and index at `level`, or `undefined` if out of range.
+   */
+  at( level: number ): { context: JSONStructuredValue; index: number } | undefined {
+    const depth = this.#stack.length;
+
+    if ( !Number.isInteger( level ) || level < 0 || level >= depth ) {
+      return undefined;
+    }
+
+    if ( level < depth - 1 ) {
+      const state = this.#stack[level + 1];
+
+      if ( state > 0 ) {
+        return { context: "array", index: Math.floor( ( state - 1 ) / 2 ) };
+      }
+
+      return { context: "object", index: Math.floor( ( -state - 3 ) / 4 ) };
+    }
+
+    if ( this.#state > 0 ) {
+      return {
+        context: "array",
+        index: this.#state === 1 ? -1 : Math.floor( ( this.#state - 2 ) / 2 ),
+      };
+    }
+
+    return {
+      context: "object",
+      index: this.#state === -1 ? -1 : Math.floor( ( -this.#state - 2 ) / 4 ),
+    };
+  }
+
+  /**
    * Return whether the grammar is currently expecting an object property name.
    *
    * @returns `true` if an object property name is expected next, or `false` otherwise.

@@ -148,5 +148,35 @@ Deno.test("[unit] json-name-scope", async ( test ) => {
       expect( () => scope.add( "" ) )
         .toThrow( "Duplicate object name " );
     });
+
+    await test.step("[case] should expose active property names via at() regardless of uniqueNames", () => {
+      for ( const uniqueNames of [ true, false ] ) {
+        const scope = new JSONNameScope( { uniqueNames } );
+
+        expect( scope.at( 0 ) ).toBeUndefined();
+        expect( scope.at( -1 ) ).toBeUndefined();
+        expect( scope.at( 0.5 ) ).toBeUndefined();
+
+        scope.push();
+        expect( scope.at( 0 ) ).toBeUndefined();
+
+        scope.add( "outer" );
+        expect( scope.at( 0 ) ).toBe( "outer" );
+
+        scope.push();
+        expect( scope.at( 1 ) ).toBeUndefined();
+
+        scope.add( "inner" );
+        expect( scope.at( 0 ) ).toBe( "outer" );
+        expect( scope.at( 1 ) ).toBe( "inner" );
+
+        scope.pop();
+        expect( scope.at( 1 ) ).toBeUndefined();
+        expect( scope.at( 0 ) ).toBe( "outer" );
+
+        scope.reset();
+        expect( scope.at( 0 ) ).toBeUndefined();
+      }
+    });
   });
 });
