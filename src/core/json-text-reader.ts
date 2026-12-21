@@ -152,6 +152,32 @@ class JSONTextReader {
   }
 
   /**
+   * Get the current structural path of object property names and array indices
+   * referencing the most recently read token or value.
+   */
+  get path(): readonly (string | number)[] {
+    const depth = this.#grammar.depth;
+    const path: (string | number)[] = [];
+    let objectIndex = 0;
+
+    for ( let level = 0; level < depth; level++ ) {
+      const frame = this.#grammar.at( level )!;
+
+      if ( frame.context === "object" ) {
+        const name = this.#scope.at( objectIndex++ );
+
+        if ( name !== undefined ) {
+          path.push( name );
+        }
+      } else if ( frame.index >= 0 ) {
+        path.push( frame.index );
+      }
+    }
+
+    return path;
+  }
+
+  /**
    * Mark the input stream as closed, indicating no further byte chunks will be pushed.
    */
   close(): void {
@@ -338,13 +364,9 @@ class JSONTextReader {
 
         if ( this.#grammar.expectsName() ) {
           const decoded = this.#decoder.decode( bytes );
+          const name = decoded.includes( "\\" ) ? JSON.parse( decoded ) : decoded.slice( 1, -1 );
 
-          if ( this.#scope.uniqueNames ) {
-            const name = JSON.parse( decoded );
-
-            this.#scope.add( name );
-          }
-
+          this.#scope.add( name );
           this.#grammar.stepName();
         } else {
           this.#decoder.decode( bytes );

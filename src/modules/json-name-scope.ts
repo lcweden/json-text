@@ -22,6 +22,11 @@ class JSONNameScope {
   #depth: number;
 
   /**
+   * The most recently added property name at each object nesting depth.
+   */
+  #names: (string | undefined)[];
+
+  /**
    * The set of seen property names at each object nesting depth.
    */
   #scopes: Set<string>[];
@@ -55,6 +60,7 @@ class JSONNameScope {
     }
 
     this.#depth = 0;
+    this.#names = [];
     this.#scopes = [];
     this.#uniqueNames = uniqueNames;
   }
@@ -85,17 +91,31 @@ class JSONNameScope {
       throw new Error( "Cannot add property name outside an object scope" );
     }
 
-    if ( !this.#uniqueNames ) {
-      return;
+    if ( this.#uniqueNames ) {
+      const scope = this.#scopes[this.#depth - 1];
+
+      if ( scope.has( name ) ) {
+        throw new SyntaxError( `Duplicate object name ${name}` );
+      }
+
+      scope.add( name );
     }
 
-    const scope = this.#scopes[this.#depth - 1];
+    this.#names[this.#depth - 1] = name;
+  }
 
-    if ( scope.has( name ) ) {
-      throw new SyntaxError( `Duplicate object name ${name}` );
+  /**
+   * Get the most recently recorded property name at the given zero-based object nesting level.
+   *
+   * @param level The zero-based object nesting level (`0 <= level < depth`).
+   * @returns The decoded property name at `level`, or `undefined` if out of range or no name has been added yet.
+   */
+  at( level: number ): string | undefined {
+    if ( !Number.isInteger( level ) || level < 0 || level >= this.#depth ) {
+      return undefined;
     }
 
-    scope.add( name );
+    return this.#names[level];
   }
 
   /**
@@ -107,6 +127,7 @@ class JSONNameScope {
     }
 
     this.#depth--;
+    this.#names[this.#depth] = undefined;
 
     if ( this.#uniqueNames ) {
       this.#scopes[this.#depth].clear();
@@ -121,6 +142,7 @@ class JSONNameScope {
       this.#scopes.push( new Set() );
     }
 
+    this.#names[this.#depth] = undefined;
     this.#depth++;
   }
 
@@ -128,8 +150,10 @@ class JSONNameScope {
    * Reset the name scope state, clearing all active object scopes.
    */
   reset(): void {
-    if ( this.#uniqueNames ) {
-      for ( let index = 0; index < this.#depth; index++ ) {
+    for ( let index = 0; index < this.#depth; index++ ) {
+      this.#names[index] = undefined;
+
+      if ( this.#uniqueNames ) {
         this.#scopes[index].clear();
       }
     }
