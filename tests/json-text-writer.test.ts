@@ -1,4 +1,5 @@
-import JSONTextWriter from "@src/json/json-text-writer.ts";
+import JSONTextWriter from "@src/core/json-text-writer.ts";
+import JSONPointer from "@src/extensions/json-pointer.ts";
 import { expect } from "@std/expect";
 
 Deno.test("[unit] json-text-writer", async ( test ) => {
@@ -340,6 +341,43 @@ Deno.test("[unit] json-text-writer", async ( test ) => {
 
       expect( decoder.decode( writer.pull() ) ).toBe( "false" );
       expect( writer.done ).toBe( true );
+    });
+  });
+
+  await test.step("[scenario] path tracking", async ( test ) => {
+    await test.step("[case] should track structural path symmetrically across writeToken, writeValue, and reset", () => {
+      const writer = new JSONTextWriter( { uniqueNames: false } );
+
+      expect( writer.path ).toEqual( [] );
+
+      writer.writeToken( encoder.encode( "{" ) );
+      expect( writer.path ).toEqual( [] );
+
+      writer.writeToken( encoder.encode( '"a/b"' ) );
+      expect( writer.path ).toEqual( [ "a/b" ] );
+
+      writer.writeToken( encoder.encode( ":" ) );
+      expect( writer.path ).toEqual( [ "a/b" ] );
+
+      writer.writeToken( encoder.encode( "[" ) );
+      expect( writer.path ).toEqual( [ "a/b" ] );
+
+      writer.writeValue( encoder.encode( '{"~c":1}' ) );
+      expect( writer.path ).toEqual( [ "a/b", 0 ] );
+
+      writer.writeToken( encoder.encode( "," ) );
+      writer.writeToken( encoder.encode( "true" ) );
+      expect( writer.path ).toEqual( [ "a/b", 1 ] );
+      expect( JSONPointer.from( writer.path ).toString() ).toBe( "/a~1b/1" );
+
+      writer.writeToken( encoder.encode( "]" ) );
+      expect( writer.path ).toEqual( [ "a/b" ] );
+
+      writer.writeToken( encoder.encode( "}" ) );
+      expect( writer.path ).toEqual( [] );
+
+      writer.reset();
+      expect( writer.path ).toEqual( [] );
     });
   });
 });

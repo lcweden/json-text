@@ -18,7 +18,8 @@ TypeScript, operating directly on UTF-8 `Uint8Array` chunks.
 ## Directory & Module Architecture
 
 - `src/common/`: Cross-module shared.
-- `src/json/`: Public RFC 8259 JSON-text I/O classes.
+- `src/core/`: Public RFC 8259 JSON-text I/O classes.
+- `src/extensions/`: Standalone RFC extensions (e.g., RFC 6901 `JSONPointer`).
 - `src/modules/`: Internal stateful building blocks.
 - `src/utils/`: Stateless byte-level helper functions.
 - `src/index.ts`: Public package entrypoint (`exports["."]`).
@@ -94,7 +95,7 @@ TypeScript, operating directly on UTF-8 `Uint8Array` chunks.
     `Escape ...`).
 - Tag order: `@param` → `@returns` → `@throws` → `@default` → `@see` → `@example`.
 - RFC references: `@see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}`.
-- Include `@example` on public API classes (`src/json/*`); omit on internal modules.
+- Include `@example` on public API classes (`src/core/*`, `src/extensions/*`); omit on internal modules.
 - Do not add `@private` (native `#` is used) or `@internal`.
 - Add `@module` when populating public entrypoints such as `src/index.ts`.
 

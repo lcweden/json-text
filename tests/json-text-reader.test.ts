@@ -1,4 +1,5 @@
-import JSONTextReader from "@src/json/json-text-reader.ts";
+import JSONTextReader from "@src/core/json-text-reader.ts";
+import JSONPointer from "@src/extensions/json-pointer.ts";
 import { expect } from "@std/expect";
 
 Deno.test("[unit] json-text-reader", async ( test ) => {
@@ -601,6 +602,74 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
 
       expect( decoder.decode( reader.readToken()! ) ).toBe( "true" );
       expect( reader.done ).toBe( true );
+    });
+  });
+
+  await test.step("[scenario] path tracking", async ( test ) => {
+    await test.step("[case] should track structural path across nested objects and arrays", () => {
+      const reader = new JSONTextReader();
+      const input = '{"a/b":[10,{"~c":true}],"d":[]}';
+
+      reader.push( encoder.encode( input ) );
+      reader.close();
+
+      expect( reader.path ).toEqual( [] );
+
+      const trace: [string, readonly ( string | number )[]][] = [];
+
+      for ( const token of reader ) {
+        trace.push( [ decoder.decode( token ), reader.path ] );
+      }
+
+      expect( trace ).toEqual( [
+        [ "{", [] ],
+        [ '"a/b"', [ "a/b" ] ],
+        [ ":", [ "a/b" ] ],
+        [ "[", [ "a/b" ] ],
+        [ "10", [ "a/b", 0 ] ],
+        [ ",", [ "a/b", 0 ] ],
+        [ "{", [ "a/b", 1 ] ],
+        [ '"~c"', [ "a/b", 1, "~c" ] ],
+        [ ":", [ "a/b", 1, "~c" ] ],
+        [ "true", [ "a/b", 1, "~c" ] ],
+        [ "}", [ "a/b", 1 ] ],
+        [ "]", [ "a/b" ] ],
+        [ ",", [ "a/b" ] ],
+        [ '"d"', [ "d" ] ],
+        [ ":", [ "d" ] ],
+        [ "[", [ "d" ] ],
+        [ "]", [ "d" ] ],
+        [ "}", [] ],
+      ] );
+    });
+
+    await test.step("[case] should track path accurately with readValue, skipValue, uniqueNames false, JSONPointer.from, and reset", () => {
+      const reader = new JSONTextReader( { uniqueNames: false } );
+      const input = '{"x":[{"k\\u002F1":1},{"k":2}],"y":3}';
+
+      reader.push( encoder.encode( input ) );
+      reader.close();
+
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "{" );
+      expect( reader.path ).toEqual( [] );
+
+      expect( decoder.decode( reader.readToken()! ) ).toBe( '"x"' );
+      expect( decoder.decode( reader.readToken()! ) ).toBe( ":" );
+      expect( reader.path ).toEqual( [ "x" ] );
+
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "[" );
+      expect( reader.path ).toEqual( [ "x" ] );
+
+      expect( reader.skipValue() ).toBe( true );
+      expect( reader.path ).toEqual( [ "x", 0 ] );
+
+      expect( decoder.decode( reader.readToken()! ) ).toBe( "," );
+      expect( decoder.decode( reader.readValue()! ) ).toBe( '{"k":2}' );
+      expect( reader.path ).toEqual( [ "x", 1 ] );
+      expect( JSONPointer.from( reader.path ).toString() ).toBe( "/x/1" );
+
+      reader.reset();
+      expect( reader.path ).toEqual( [] );
     });
   });
 });

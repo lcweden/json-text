@@ -9,7 +9,7 @@ import {
   STRUCTURAL_NAME_SEPARATOR_BYTES,
   STRUCTURAL_VALUE_SEPARATOR_BYTES,
 } from "#src/common/constants.ts";
-import JSONTextReader from "#src/json/json-text-reader.ts";
+import JSONTextReader from "#src/core/json-text-reader.ts";
 import ByteBuffer from "#src/modules/byte-buffer.ts";
 import JSONFormatter from "#src/modules/json-formatter.ts";
 import JSONGrammar from "#src/modules/json-grammar.ts";
@@ -169,6 +169,32 @@ class JSONTextWriter {
    */
   get offset(): number {
     return this.#consumed + this.#buffer.size;
+  }
+
+  /**
+   * Get the current structural path of object property names and array indices
+   * referencing the most recently written token or value.
+   */
+  get path(): readonly ( string | number )[] {
+    const depth = this.#grammar.depth;
+    const path: ( string | number )[] = [];
+    let objectIndex = 0;
+
+    for ( let level = 0; level < depth; level++ ) {
+      const frame = this.#grammar.at( level )!;
+
+      if ( frame.context === "object" ) {
+        const name = this.#scope.at( objectIndex++ );
+
+        if ( name !== undefined ) {
+          path.push( name );
+        }
+      } else if ( frame.index >= 0 ) {
+        path.push( frame.index );
+      }
+    }
+
+    return path;
   }
 
   /**
@@ -397,13 +423,11 @@ class JSONTextWriter {
 
         if ( this.#grammar.expectsName() ) {
           const decoded = this.#decoder.decode( bytes );
+          const name: string = decoded.includes( "\\" )
+            ? JSON.parse( decoded )
+            : decoded.slice( 1, -1 );
 
-          if ( this.#scope.uniqueNames ) {
-            const name = JSON.parse( decoded );
-
-            this.#scope.add( name );
-          }
-
+          this.#scope.add( name );
           this.#grammar.stepName();
         } else {
           this.#decoder.decode( bytes );
