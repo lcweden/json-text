@@ -175,9 +175,9 @@ class JSONTextWriter {
    * Get the current structural path of object property names and array indices
    * referencing the most recently written token or value.
    */
-  get path(): readonly ( string | number )[] {
+  get path(): readonly (string | number)[] {
     const depth = this.#grammar.depth;
-    const path: ( string | number )[] = [];
+    const path: (string | number)[] = [];
     let objectIndex = 0;
 
     for ( let level = 0; level < depth; level++ ) {

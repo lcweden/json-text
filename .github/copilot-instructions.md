@@ -95,7 +95,8 @@ TypeScript, operating directly on UTF-8 `Uint8Array` chunks.
     `Escape ...`).
 - Tag order: `@param` → `@returns` → `@throws` → `@default` → `@see` → `@example`.
 - RFC references: `@see {@link https://www.rfc-editor.org/info/rfc8259 | RFC 8259}`.
-- Include `@example` on public API classes (`src/core/*`, `src/extensions/*`); omit on internal modules.
+- Include `@example` on public API classes (`src/core/*`, `src/extensions/*`); omit on internal
+  modules.
 - Do not add `@private` (native `#` is used) or `@internal`.
 - Add `@module` when populating public entrypoints such as `src/index.ts`.
 

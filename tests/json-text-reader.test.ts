@@ -615,7 +615,7 @@ Deno.test("[unit] json-text-reader", async ( test ) => {
 
       expect( reader.path ).toEqual( [] );
 
-      const trace: [string, readonly ( string | number )[]][] = [];
+      const trace: [ string, readonly (string | number)[] ][] = [];
 
       for ( const token of reader ) {
         trace.push( [ decoder.decode( token ), reader.path ] );

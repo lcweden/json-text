@@ -81,7 +81,7 @@ Deno.test("[unit] json-pointer", async ( test ) => {
 
   await test.step("[scenario] URI fragment representation", async ( test ) => {
     await test.step("[case] should roundtrip all RFC 6901 Section 6 examples", () => {
-      const cases: readonly [string, string, readonly string[]][] = [
+      const cases: readonly [ string, string, readonly string[] ][] = [
         [ "", "#", [] ],
         [ "/foo", "#/foo", [ "foo" ] ],
         [ "/foo/0", "#/foo/0", [ "foo", "0" ] ],

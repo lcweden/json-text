@@ -24,7 +24,7 @@ class JSONNameScope {
   /**
    * The most recently added property name at each object nesting depth.
    */
-  #names: ( string | undefined )[];
+  #names: (string | undefined)[];
 
   /**
    * The set of seen property names at each object nesting depth.
