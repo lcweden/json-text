@@ -1,6 +1,6 @@
 {
   "name": "json-text",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A state machine for incremental JSON processing.",
   "keywords": ["json", "streaming", "parser", "encoder"],
   "license": "MIT",
