@@ -354,5 +354,29 @@ Deno.test("[unit] json-lexer", async ( test ) => {
       expect( lexer.consumeString( encoder.encode( `"abc"` ), 5 ) ).toBe( -1 );
       expect( lexer.consumeString( encoder.encode( `"abc"` ), 10 ) ).toBe( -1 );
     });
+
+    await test.step("[case] should track ASCII-only status across fast, resumable, and chunked scans", () => {
+      lexer.reset();
+
+      expect( lexer.ascii ).toBe( true );
+      expect( lexer.consumeString( encoder.encode( `"hello"` ), 0 ) ).toBe( 7 );
+      expect( lexer.ascii ).toBe( true );
+      expect( lexer.consumeString( encoder.encode( `"a\\n\\u0041"` ), 0 ) ).toBe( 11 );
+      expect( lexer.ascii ).toBe( true );
+      expect( lexer.consumeString( new Uint8Array( [ 0x22, 0x7F, 0x22 ] ), 0 ) ).toBe( 3 );
+      expect( lexer.ascii ).toBe( true );
+      expect( lexer.consumeString( encoder.encode( `"你好"` ), 0 ) ).toBe( 8 );
+      expect( lexer.ascii ).toBe( false );
+      expect( lexer.consumeString( encoder.encode( `"plain"` ), 0 ) ).toBe( 7 );
+      expect( lexer.ascii ).toBe( true );
+      expect( lexer.consumeString( encoder.encode( `"hi 你` ), 0 ) ).toBe( 0 );
+      expect( lexer.ascii ).toBe( false );
+      expect( lexer.consumeString( encoder.encode( `"hi 你 world"` ), 0 ) ).toBe( 14 );
+      expect( lexer.ascii ).toBe( false );
+
+      lexer.reset();
+
+      expect( lexer.ascii ).toBe( true );
+    });
   });
 });

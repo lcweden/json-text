@@ -7,6 +7,11 @@ import type { JSONPrimitiveValue, JSONStructuralCharacter } from "#src/common/ty
  */
 class JSONLexer {
   /**
+   * Whether the most recently scanned string contained only ASCII bytes (`< 0x80`).
+   */
+  #ascii: boolean;
+
+  /**
    * Relative byte offset from the string start for resuming string scanning.
    */
   #checkpoint: number;
@@ -15,7 +20,15 @@ class JSONLexer {
    * Initialize a new instance of the JSONLexer class.
    */
   constructor() {
+    this.#ascii = true;
     this.#checkpoint = 0;
+  }
+
+  /**
+   * Get whether the most recently scanned string contained only ASCII bytes (`< 0x80`).
+   */
+  get ascii(): boolean {
+    return this.#ascii;
   }
 
   /**
@@ -409,6 +422,8 @@ class JSONLexer {
    * @returns The number of bytes consumed, `0` to fall back to the resumable path, or `-1` if invalid.
    */
   consumeStringFast( bytes: Uint8Array, offset: number ): number {
+    this.#ascii = true;
+
     for ( let index = offset + 1; index < bytes.length; index++ ) {
       const byte = bytes[index];
 
@@ -443,8 +458,16 @@ class JSONLexer {
     const start = this.#checkpoint;
     let index = start > 0 ? offset + start : offset + 1;
 
+    if ( start === 0 ) {
+      this.#ascii = true;
+    }
+
     for ( ; index < bytes.length; index++ ) {
       const byte = bytes[index];
+
+      if ( byte >= 0x80 ) {
+        this.#ascii = false;
+      }
 
       if ( byte < 0x20 /* [space] */ ) {
         return -1;
@@ -513,6 +536,7 @@ class JSONLexer {
    * Reset the lexer state, clearing any stored checkpoint.
    */
   reset(): void {
+    this.#ascii = true;
     this.#checkpoint = 0;
   }
 }
