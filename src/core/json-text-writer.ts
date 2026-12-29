@@ -430,7 +430,10 @@ class JSONTextWriter {
           this.#scope.add( name );
           this.#grammar.stepName();
         } else {
-          this.#decoder.decode( bytes );
+          if ( !this.#lexer.ascii ) {
+            this.#decoder.decode( bytes );
+          }
+
           this.#grammar.stepValue();
         }
 
